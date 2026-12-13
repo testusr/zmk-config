@@ -3,6 +3,9 @@
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/pointing.h>
 
+#define COMBO_TIMEOUT 35
+#define COMBO_IDLE 150
+
 // Layout mirrors the Keebio Iris Vial layout (vial_layouts/iris_6x3_truehl.vil).
 // The Iris number row and inner thumb keys do not exist on the Corne.
 // Corne-only extras kept where the Iris has nothing: Bluetooth, soft off, ZMK Studio unlock.
@@ -65,28 +68,40 @@
         };
     };
 
+    // Combo timing (applies to every combo below):
+    //   timeout-ms: both keys must go down within this many ms (ZMK default 50)
+    //   require-prior-idle-ms: combo only fires if no other key was pressed
+    //     in the last N ms, so fast rolls like "you" or "build" type normally
     combos {
         compatible = "zmk,combos";
 
         Enter {
             bindings = <&kp ENTER>;
             key-positions = <31 32>;
+            timeout-ms = <COMBO_TIMEOUT>;
+            require-prior-idle-ms = <COMBO_IDLE>;
         };
 
         // C+V -> Caps Lock (as on the Iris)
         Caps {
             bindings = <&kp CAPS>;
             key-positions = <27 28>;
+            timeout-ms = <COMBO_TIMEOUT>;
+            require-prior-idle-ms = <COMBO_IDLE>;
         };
 
         backspace {
             bindings = <&kp BACKSPACE>;
             key-positions = <7 8>;
+            timeout-ms = <COMBO_TIMEOUT>;
+            require-prior-idle-ms = <COMBO_IDLE>;
         };
 
         backspace2 {
             bindings = <&kp BACKSPACE>;
             key-positions = <6 7>;
+            timeout-ms = <COMBO_TIMEOUT>;
+            require-prior-idle-ms = <COMBO_IDLE>;
         };
     };
 
