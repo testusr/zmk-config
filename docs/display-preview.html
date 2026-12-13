@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Corne nice!view preview</title>
+<style>
+  :root { --bg:#1d1f22; --panel:#2a2d31; --text:#e8e8e8; --muted:#9aa0a6; --accent:#7aa2f7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
+  .stage { display:flex; gap:40px; justify-content:center; align-items:flex-start; flex-wrap:wrap; }
+  .half { display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .half h2 { font-size: 13px; font-weight:600; color: var(--muted); margin:0; text-transform: uppercase; letter-spacing: .08em; }
+  .board { position:relative; width: 250px; height: 300px; border-radius: 18px; background:#111;
+           display:flex; align-items:flex-start; justify-content:center; padding-top: 22px;
+           transition: box-shadow .25s; }
+  .board.pulse { animation: breathe 4s ease-in-out infinite; }
+  .board.pulse-blue { animation: breathe-blue 4s ease-in-out infinite; }
+  @keyframes breathe-blue { 0%,100% { box-shadow: 0 0 0 0 rgba(60,110,255,0); } 50% { box-shadow: 0 0 40px 12px rgba(60,110,255,.8); } }
+  @keyframes breathe { 0%,100% { box-shadow: 0 0 0 0 rgba(255,40,40,0); } 50% { box-shadow: 0 0 40px 12px rgba(255,40,40,.75); } }
+  .keys { position:absolute; bottom: 18px; left: 18px; right: 18px; display:grid; grid-template-columns: repeat(6, 1fr); gap:5px; }
+  .keys div { height: 26px; border-radius:5px; background:#2b2b2b; }
+  .lcd { background:#cfd3c8; padding: 6px; border-radius: 6px; box-shadow: inset 0 0 0 2px #000; }
+  canvas.screen { display:block; width: 136px; height: 320px; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .board .lcdwrap { position: relative; z-index: 1; transform: scale(.62); transform-origin: top center; }
+  .controls { margin-top: 26px; display:grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border-radius: 10px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom: 8px; }
+  button { background:#3a3e44; color:var(--text); border:0; border-radius:7px; padding:7px 11px; font-size:13px; cursor:pointer; }
+  button:hover { background:#474c53; }
+  button.on { background: var(--accent); color:#111; }
+  label { font-size: 13px; display:flex; align-items:center; gap:8px; }
+  input[type=range] { width: 150px; }
+  .note { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  #status { margin-top: 14px; font-size: 13px; min-height: 1.4em; color: #c8d3f5; }
+  .swatch { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Corne nice!view + underglow preview</h1>
+  <p class="sub">An approximate mock-up of your firmware's screens and LEDs: same layout, logic and bat bitmap, but not ZMK's exact fonts.</p>
+
+  <div class="stage">
+    <div class="half">
+      <h2>Left half (central)</h2>
+      <div class="board" id="boardL">
+        <div class="lcdwrap"><div class="lcd"><canvas class="screen" id="left" width="68" height="160"></canvas></div></div>
+        <div class="keys" id="keysL"></div>
+      </div>
+    </div>
+    <div class="half">
+      <h2>Right half (peripheral)</h2>
+      <div class="board" id="boardR">
+        <div class="lcdwrap"><div class="lcd"><canvas class="screen" id="right" width="68" height="160"></canvas></div></div>
+        <div class="keys" id="keysR"></div>
+      </div>
+    </div>
+  </div>
+  <div id="status"></div>
+
+  <div class="controls">
+    <div class="card">
+      <h3>Layer (hold key)</h3>
+      <div class="row" id="layers"></div>
+      <div class="note">Base = LEDs off · F-keys <span class="swatch" style="background:#f33"></span>red · Num <span class="swatch" style="background:#36f"></span>blue · Nav <span class="swatch" style="background:#3c3"></span>green · Sym <span class="swatch" style="background:#fd2"></span>yellow</div>
+    </div>
+    <div class="card">
+      <h3>Keys</h3>
+      <div class="row">
+        <button id="rgbkey">RGB key (Tab + bottom-right)</button>
+        <button id="power">Power on (bat splash)</button>
+      </div>
+      <div class="row">
+        <button id="caps">Caps Lock</button>
+        <button id="num">Num Lock</button>
+        <button id="scrl">Scroll Lock</button>
+      </div>
+      <div class="row">
+        <button id="m_ctrl">Ctrl ⌃</button><button id="m_alt">Alt ⌥</button><button id="m_shft">Shift ⇧</button><button id="m_cmd">Cmd ⌘</button>
+      </div>
+      <div class="note">Hold a layer to see its cheat sheet on the right screen; held modifiers show under the top row.</div>
+    </div>
+    <div class="card">
+      <h3>Battery</h3>
+      <div class="row"><label>Left <input type="range" id="bl" min="0" max="100" value="82"><span id="blv"></span></label></div>
+      <div class="row"><label>Right <input type="range" id="br" min="0" max="100" value="76"><span id="brv"></span></label></div>
+      <div class="row"><label><input type="checkbox" id="chl"> Left charging (USB)</label><label><input type="checkbox" id="chr"> Right charging (USB)</label></div>
+      <div class="note">At 3% or lower on either half, both halves turn red and the low half pulses, even with RGB switched off. Press the RGB key to silence it until you charge.</div>
+    </div>
+    <div class="card">
+      <h3>Bluetooth</h3>
+      <div class="row" id="profiles"></div>
+      <div class="row"><label><input type="checkbox" id="conn" checked> Connected</label><label><input type="checkbox" id="usbout"> Output over USB cable</label><label><input type="checkbox" id="pairing"> Pairing mode</label></div>
+      <div class="note">Both screens show the profile in the top-right corner: Bluetooth symbol and number, an X when no computer is connected, or USB.</div>
+    </div>
+  </div>
+</main>
+
+<script>
+const BAT = ["00000000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000011111111000000000000000000000000000000", "00000000000000000000000000001111111111110000000000000000000000000000", "00000000000000000000000000111111111111111100000000000000000000000000", "00000000000000000000000011111000000000011111000000000000000000000000", "00000000000000000000000111100000000000000111100000000000000000000000", "00000000000000000000001111000000000000000011110000000000000000000000", "00000000000000000000011100000000000000000000111000000000000000000000", "00000000000000000000111000000000000000000000011100000000000000000000", "00000000000000000001110000000000000000000000001110000000000000000000", "00000000000000000011100000000000000000000000000111000000000000000000", "00000000000000000011100000000000000000000000000111000000000000000000", "00000000000000000111000000000000000000000000000011100000000000000000", "00000000000000001110000000000000000000000000000001110000000000000000", "00000000000000001100000000000000000000000000000000110000000000000000", "00000000000000011100000000000001111110000000000000111000000000000000", "00000000000000011000000000001111111111110000000000011000000000000000", "00000000000000111000000000111111111111111100000000011100000000000000", "00000000000001110000000001111111111111111110000000001110000000000000", "00000000000001110000000011111111111111111111000000001110000000000000", "00000000000011100000000111111111111111111111100000000111000000000000", "00000000000011100000001111111111111111111111110000000111000000000000", "00000000000011000000011111111111111111111111111000000011000000000000", "00000000000111000000111111111111111111111111111100000011100000000000", "00000000000110000000111111111111111111111111111100000001100000000000", "00000000001110000001111111111111111111111111111110000001110000000000", "00000000001100000011111111111111111111111111111111000000110000000000", "00000000001100000011111111111111111111111111111111000000110000000000", "00000000011100000111111111111111111111111111111111100000111000000000", "00000000011000000111111111111111111111111111111111100000011000000000", "00000000011000001111111111111111111111111111111111110000011000000000", "00000000111000001111111111111111111111111111111111110000011100000000", "00000000110000011111111111111111111111111111111111111000001100000000", "00000000110000011111111111111111111111111111111111111000001100000000", "00000001110000111111111111111111111111111111111111111100001110000000", "00000001110000111111111111111111111111111111111111111100001110000000", "00000001100001111111111111111111111111111111111111111110000110000000", "00000011100001111111111111111111111111111111111111111110000111000000", "00000011100001111111111111111111111111111111111111111110000111000000", "00000011000011111111111111111111111111111111111111111111000011000000", "00000011000011111111111111111111111111111111111111111111000011000000", "00000111000011111111111111111111111111111111111111111111000011100000", "00000111000111111111111111111111111111111111111111111111000011100000", "00000111000111111111111111111111111111111111111111110000000011100000", "00000110000111111111111111111111111111111111111111000000000001100000", "00000110000111111111111111111111111111111111111110000000000001100000", "00001110001111111111111111111111111111111111111100000000000001110000", "00001110001111111111111111111111111111111111111000000000000001110000", "00001110001111111111111111111111111111111111111000000000000001110000", "00001100001111111111111111111111111111111111110000000000000000110000", "00001100011111111111111111111111111111111111110000000000000000110000", "00001100001111111111111111111111111111111111110000000000000000110000", "00011100000000001111111111111111111111111111110000000000000000111000", "00011100000000000001111111111111111111111111110000000000000000111000", "00011100000000000000011111111111111111111111111000000000000000111000", "00011100000000000000000111111111111111111111111000000000000000111000", "00011000000000000000000011111111111111111111111100000000000000011000", "00011000000000000000000011111111111111111111111100000000000000011000", "00011000000000000000000001111111111111111111111110000000000000011000", "00111000000000000000000000111111111111111111111111100000000000011100", "00111000000000000000000000111111111111111111111111111100000000011100", "00111000000000000000000000111111111111111111111111110000000000011100", "00111000000000000000000000111111111111111111111111000000000000011100", "00111000000000000000000000111111111111111111111111000000000000011100", "00111000000000000000000000111111111111111111111110000000000000011100", "00111000000000000000000000111111111111111111111100000000000000011100", "00111000000000000000000000111111111111111111111100000000000000011100", "00110000000000000000000000111111111111111111111100000000000000001100", "00110000000000000000000001111111111111111111111100000000000000001100", "00110000000000000000000001111111111111111111111100000000000000001100", "00110000000000000001111111111111111111111111111110000000000000001100", "00110000000111111111111111111111111111111111111110000000000000001100", "00110000111111111111111111111111111111111111111111000000000000001100", "01110000000111111111111111111111111111111111111111100000000000001110", "01110000000001111111111111111111111111111111111111110000000000001110", "01110000000001111111111111111111111111111111111111111000000000001110", "01110000000001111111111111111111111111111111111111111100000000001110", "01110000000001111111111111111111111111111111111111111111000000001110", "01110000000001111111111111111111111111111111111111111111110000001110", "01110000000001111111111111111111111111111111111111111111110000001110", "01110000000001111111111111111111111111111111111111111111000000001110", "01110000000001111111111111111111111111111111111111111100000000001110", "01110000000001111111111111111111111111111111111111111000000000001110", "01110000000001111111111111111111111111111111111111110000000000001110", "01110000000111111111111111111111111111111111111111100000000000001110", "00110000111111111111111111111111111111111111111111000000000000001100", "00110000000111111111111111111111111111111111111110000000000000001100", "00110000000000000001111111111111111111111111111110000000000000001100", "00110000000000000000000001111111111111111111111100000000000000001100", "00110000000000000000000001111111111111111111111100000000000000001100", "00110000000000000000000000111111111111111111111100000000000000001100", "00111000000000000000000000111111111111111111111100000000000000011100", "00111000000000000000000000111111111111111111111100000000000000011100", "00111000000000000000000000111111111111111111111110000000000000011100", "00111000000000000000000000111111111111111111111111000000000000011100", "00111000000000000000000000111111111111111111111111000000000000011100", "00111000000000000000000000111111111111111111111111110000000000011100", "00111000000000000000000000111111111111111111111111111100000000011100", "00111000000000000000000000111111111111111111111111100000000000011100", "00011000000000000000000001111111111111111111111110000000000000011000", "00011000000000000000000011111111111111111111111100000000000000011000", "00011000000000000000000011111111111111111111111100000000000000011000", "00011100000000000000000111111111111111111111111000000000000000111000", "00011100000000000000011111111111111111111111111000000000000000111000", "00011100000000000001111111111111111111111111110000000000000000111000", "00011100000000001111111111111111111111111111110000000000000000111000", "00001100001111111111111111111111111111111111110000000000000000110000", "00001100011111111111111111111111111111111111110000000000000000110000", "00001100001111111111111111111111111111111111110000000000000000110000", "00001110001111111111111111111111111111111111111000000000000001110000", "00001110001111111111111111111111111111111111111000000000000001110000", "00001110001111111111111111111111111111111111111100000000000001110000", "00000110000111111111111111111111111111111111111110000000000001100000", "00000110000111111111111111111111111111111111111111000000000001100000", "00000111000111111111111111111111111111111111111111110000000011100000", "00000111000111111111111111111111111111111111111111111111000011100000", "00000111000011111111111111111111111111111111111111111111000011100000", "00000011000011111111111111111111111111111111111111111111000011000000", "00000011000011111111111111111111111111111111111111111111000011000000", "00000011100001111111111111111111111111111111111111111110000111000000", "00000011100001111111111111111111111111111111111111111110000111000000", "00000001100001111111111111111111111111111111111111111110000110000000", "00000001110000111111111111111111111111111111111111111100001110000000", "00000001110000111111111111111111111111111111111111111100001110000000", "00000000110000011111111111111111111111111111111111111000001100000000", "00000000110000011111111111111111111111111111111111111000001100000000", "00000000111000001111111111111111111111111111111111110000011100000000", "00000000011000001111111111111111111111111111111111110000011000000000", "00000000011000000111111111111111111111111111111111100000011000000000", "00000000011100000111111111111111111111111111111111100000111000000000", "00000000001100000011111111111111111111111111111111000000110000000000", "00000000001100000011111111111111111111111111111111000000110000000000", "00000000001110000001111111111111111111111111111110000001110000000000", "00000000000110000000111111111111111111111111111100000001100000000000", "00000000000111000000111111111111111111111111111100000011100000000000", "00000000000011000000011111111111111111111111111000000011000000000000", "00000000000011100000001111111111111111111111110000000111000000000000", "00000000000011100000000111111111111111111111100000000111000000000000", "00000000000001110000000011111111111111111111000000001110000000000000", "00000000000001110000000001111111111111111110000000001110000000000000", "00000000000000111000000000111111111111111100000000011100000000000000", "00000000000000011000000000001111111111110000000000011000000000000000", "00000000000000011100000000000001111110000000000000111000000000000000", "00000000000000001100000000000000000000000000000000110000000000000000", "00000000000000001110000000000000000000000000000001110000000000000000", "00000000000000000111000000000000000000000000000011100000000000000000", "00000000000000000011100000000000000000000000000111000000000000000000", "00000000000000000011100000000000000000000000000111000000000000000000", "00000000000000000001110000000000000000000000001110000000000000000000", "00000000000000000000111000000000000000000000011100000000000000000000", "00000000000000000000011100000000000000000000111000000000000000000000", "00000000000000000000001111000000000000000011110000000000000000000000", "00000000000000000000000111100000000000000111100000000000000000000000", "00000000000000000000000011111000000000011111000000000000000000000000", "00000000000000000000000000111111111111111100000000000000000000000000", "00000000000000000000000000001111111111110000000000000000000000000000", "00000000000000000000000000000011111111000000000000000000000000000000", "00000000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000000000000000000000"];
+const LAYER_MAP = [{"name": "Base", "cells": ["Y", "U", "I", "O", "P", "H", "J", "K", "L", ";", "N", "M", ",", ".", "/", "⌫", "sp", "sh"]}, {"name": "F-keys", "cells": ["10", "7", "8", "9", "", "11", "4", "5", "6", "", "12", "1", "2", "3", "", "[", "]", ""]}, {"name": "Num", "cells": ["+", "7", "8", "9", "/", "-", "4", "5", "6", "=", "*", "1", "2", "3", "%", "", "0", "↵"]}, {"name": "Nav", "cells": ["", "", "", "", "", "←", "↓", "↑", "→", "", "Hm", "", "m2", "m3", "m4", "", "", ""]}, {"name": "Sym", "cells": ["+", "`", "[", "]", "\\", "|", "~", "(", ")", "'", "~", "$", "{", "}", "-", "", "", ""]}, {"name": "Spare", "cells": ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]}];
+const LAYERS = [
+  { name: "Base",   hue: null },
+  { name: "F-keys", hue: 0 },
+  { name: "Num",    hue: 240 },
+  { name: "Nav",    hue: 120 },
+  { name: "Sym",    hue: 60 },
+];
+const HUE_NAMES = { 0: "RED", 60: "YELLOW", 120: "GREEN", 240: "BLUE" };
+const HUE_CSS = { 0: "255,40,40", 60: "255,215,30", 120: "50,210,70", 240: "60,110,255" };
+const LOW_PCT = 3, HYST = 2;
+
+const s = { layer: 0, caps: false, num: false, scrl: false, enabled: false, silenced: false,
+            bl: 82, br: 76, mods: { ctrl: false, alt: false, cmd: false, shft: false }, profile: 0, connected: true, splash: false, wpm: [], chl: false, chr: false, usbOut: false, pairing: false };
+for (let i = 0; i < 10; i++) s.wpm.push(20 + Math.round(Math.random() * 50));
+
+// ---- same decisions as src/rgb_layers.c ----
+const low = () => Math.min(s.bl, s.br) <= LOW_PCT;
+function rgbState(level) {  // level: this half's battery (undefined = either half)
+  if (low() && !s.silenced) return { on: true, effect: (level === undefined || level <= LOW_PCT) ? "breathe" : "solid", hue: 0 };
+  if (s.pairing) return { on: true, effect: "breathe", hue: 240 };
+  const h = LAYERS[s.layer].hue;
+  if (s.enabled && h !== null) return { on: true, effect: "solid", hue: h };
+  return { on: false };
+}
+// ---- same text as src/status_extras.c ----
+function leftText() {
+  return [s.num ? "num" : "", s.scrl ? "scrl" : ""].filter(Boolean).join("\n");
+}
+const MOD_GLYPHS = {"ctrl": [".....#.....", "....###....", "...##.##...", "..##...##..", ".##.....##.", "##.......##"], "alt": ["####....#####", "####....#####", "..##.........", "...##........", "....##.......", ".....##......", "......##.....", ".......######", ".......######"], "shft": ["......#......", ".....#.#.....", "....#...#....", "...#.....#...", "..#.......#..", ".#.........#.", "####.....####", "...#.....#...", "...#.....#...", "...#.....#...", "...#.....#...", "...#.....#...", "...#######..."], "cmd": [".##.....##.", "#..#...#..#", "#..#...#..#", ".#########.", "...#...#...", "...#...#...", "...#...#...", ".#########.", "#..#...#..#", "#..#...#..#", ".##.....##."]};
+function drawMods(g, y0) {  // fixed slots: control, option, shift, command
+  ["ctrl", "alt", "shft", "cmd"].forEach((k, i) => {
+    if (!s.mods[k]) return;
+    const rows = MOD_GLYPHS[k], cx = i * 17 + 8, cy = y0 + 7;
+    const x0 = cx - Math.floor(rows[0].length / 2), yy = cy - Math.floor(rows.length / 2);
+    rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") rect(g, x0 + x, yy + y, 1, 1, INK); }));
+  });
+}
+function rightText() {  // from the RGB key state the left half sends
+  if (low() && !s.silenced) return "low batt";
+  return s.enabled ? "rgb" : "";
+}
+
+// ---- 1-bit drawing helpers (68x160, as you look at the keyboard) ----
+const INK = "#000", PAPER = "#fff";
+function rect(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
+function text(g, str, x, y, size, align = "left", c = INK, weight = "600") {
+  g.fillStyle = c; g.font = `${weight} ${size}px "Montserrat", -apple-system, system-ui, sans-serif`;
+  g.textAlign = align; g.textBaseline = "top";
+  str.split("\n").forEach((line, i) => g.fillText(line, x, y + i * (size + 1)));
+}
+function battery(g, pct) {
+  rect(g, 0, 2, 29, 12, INK); rect(g, 1, 3, 27, 10, PAPER);
+  rect(g, 2, 4, Math.round((pct + 2) / 4), 8, INK);
+  rect(g, 30, 5, 3, 6, INK); rect(g, 31, 6, 1, 4, PAPER);
+}
+function btRune(g, x, y) {
+  g.strokeStyle = INK; g.lineWidth = 1.6; g.beginPath();
+  g.moveTo(x, y + 4); g.lineTo(x + 8, y + 11); g.lineTo(x + 4, y + 15); g.lineTo(x + 4, y + 1);
+  g.lineTo(x + 8, y + 5); g.lineTo(x, y + 12); g.stroke();
+}
+function pill(g, str, top) {
+  const H = 38;
+  g.fillStyle = INK; g.beginPath(); g.roundRect(2, top + 1, 64, H - 3, 6); g.fill();
+  const two = str.includes("\n");
+  text(g, str, 34, top + (two ? 3 : 11), 15, "center", PAPER, "700");
+}
+function bolt(g, x, y, s = 1) {
+  const pts = [[6,0],[0,9],[4,9],[2,16],[9,6],[5,6],[7,0]];
+  const path = () => { g.beginPath(); pts.forEach(([px,py],i) => i ? g.lineTo(x+px*s, y+py*s) : g.moveTo(x+px*s, y+py*s)); g.closePath(); };
+  path(); g.lineWidth = 2.5; g.strokeStyle = PAPER; g.stroke(); path(); g.fillStyle = INK; g.fill();
+}
+function btPill(g, top) {
+  const H = 22, t = btLabel();
+  g.fillStyle = INK; g.beginPath(); g.roundRect(2, top + 1, 64, H - 3, 6); g.fill();
+  if (t.usb) { text(g, "USB", 34, top + 4, 14, "center", PAPER, "700"); return; }
+  const w = t.x ? 44 : 26, x0 = 34 - w / 2;
+  g.strokeStyle = PAPER; g.lineWidth = 1.6; g.beginPath();
+  const bx = x0, by = top + 3;
+  g.moveTo(bx, by + 4); g.lineTo(bx + 8, by + 11); g.lineTo(bx + 4, by + 15); g.lineTo(bx + 4, by + 1);
+  g.lineTo(bx + 8, by + 5); g.lineTo(bx, by + 12); g.stroke();
+  text(g, String(t.n), x0 + 14, top + 3, 15, "left", PAPER, "700");
+  if (t.x) { g.beginPath(); const cx = x0 + 31, cy = top + 6; g.moveTo(cx, cy); g.lineTo(cx + 8, cy + 8); g.moveTo(cx + 8, cy); g.lineTo(cx, cy + 8); g.lineWidth = 2; g.stroke(); }
+}
+function btLabel() { return { usb: s.usbOut, n: s.profile + 1, x: !s.connected }; }
+function capsSymbol(g, cx, top) {
+  for (let row = 0; row < 11; row++) rect(g, cx - row, top + row, 2 * row + 1, 1, INK);
+  rect(g, cx - 4, top + 11, 9, 7, INK);
+  rect(g, cx - 6, top + 20, 13, 4, INK);
+}
+function plainBlock(g, caps, str, y0, h) {
+  const lineH = 17, lines = str ? str.split("\n").length : 0, gap = caps && lines ? 4 : 0;
+  let y = y0 + Math.max(0, Math.floor((h - ((caps ? 24 : 0) + gap + lines * lineH)) / 2));
+  if (caps) { capsSymbol(g, 34, y); y += 24 + gap; }
+  if (lines) text(g, str, 34, y, 15, "center", INK, "700");
+}
+function threshold(g) {
+  const img = g.getImageData(0, 0, 68, 160), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) < 140 ? 20 : 205;
+    d[i] = v; d[i + 1] = v + 4; d[i + 2] = v - 6; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function drawBat(g) {
+  rect(g, 0, 0, 68, 160, PAPER);
+  BAT.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === "1") rect(g, x, y, 1, 1, INK); });
+}
+
+// Top-row output symbol, same rules as format_output() in src/status_extras.c
+function outputSymbol(g) {
+  if (s.usbOut) { text(g, "USB", 67, 2, 11, "right", INK, "700"); return; }
+  const n = String(s.profile + 1);
+  text(g, n, 67, 1, 14, "right", INK, "700");
+  const x = 50;
+  if (s.pairing) text(g, "⚙", x + 4, 0, 13, "center", INK, "700");
+  else if (s.connected) btRune(g, x, 0);
+  else { g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(x, 4); g.lineTo(x + 8, 12); g.moveTo(x + 8, 4); g.lineTo(x, 12); g.stroke(); }
+}
+
+function drawLeft() {
+  const g = document.getElementById("left").getContext("2d");
+  if (s.splash) { g.save(); g.translate(68, 160); g.rotate(Math.PI); drawBat(g); g.restore(); threshold(g); return; }
+  rect(g, 0, 0, 68, 160, PAPER);
+  // top row: battery (bolt while charging), Bluetooth profile
+  battery(g, s.bl);
+  if (s.chl) bolt(g, 10, -1);
+  outputSymbol(g);
+  // WPM box
+  rect(g, 0, 21, 68, 42, INK); rect(g, 1, 22, 66, 40, PAPER);
+  g.strokeStyle = INK; g.lineWidth = 1; g.beginPath();
+  s.wpm.forEach((v, i) => { const x = 3 + i * 6.5, y = 58 - v * 0.4; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  text(g, String(s.wpm[9]), 64, 50, 9, "right");
+  // (profile circles blanked out)
+  // bottom: layer name
+  text(g, LAYERS[s.layer].name, 34, 142, 15, "center", INK, "700");
+  // locks where the circles were: caps symbol, then num / scrl
+  plainBlock(g, s.caps, leftText(), 68, 68);
+  threshold(g);
+}
+
+function layerMap(g, map, y0) {
+  const CELL = 13, x0 = Math.floor((68 - 5 * CELL) / 2);
+  text(g, map.name, 34, y0, 15, "center", INK, "700");
+  map.cells.forEach((t, i) => {
+    const row = Math.floor(i / 5), col = i % 5, x = x0 + col * CELL, y = y0 + 18 + row * (CELL + 1);
+    if (!t) { rect(g, x + 5, y + 5, 2, 2, INK); return; }
+    text(g, t, x + CELL / 2, y + 1, 9, "center", INK, "700");
+  });
+}
+function drawRight() {
+  const g = document.getElementById("right").getContext("2d");
+  if (s.splash) { drawBat(g); threshold(g); return; }
+  rect(g, 0, 0, 68, 160, PAPER);
+  // top row: same as the left screen
+  battery(g, s.br);
+  if (s.chr) bolt(g, 10, -1);
+  outputSymbol(g);
+  // (picture blanked out)
+  drawMods(g, 22);
+  if (s.layer > 0 && s.layer < LAYER_MAP.length) layerMap(g, LAYER_MAP[s.layer], 58);
+  const t = rightText();
+  if (t) plainBlock(g, false, t, 160 - 22, 22);
+  threshold(g);
+}
+
+function drawLeds() {
+  [["boardL", s.bl], ["boardR", s.br]].forEach(([id, level]) => {
+    const r = rgbState(level);
+    const b = document.getElementById(id);
+    b.classList.toggle("pulse", r.on && r.effect === "breathe" && r.hue === 0);
+    b.classList.toggle("pulse-blue", r.on && r.effect === "breathe" && r.hue === 240);
+    b.style.boxShadow = (r.on && r.effect === "solid") ? `0 0 34px 10px rgba(${HUE_CSS[r.hue]},.8)` : "";
+  });
+  const st = document.getElementById("status");
+  if (low() && s.silenced) st.textContent = "Battery warning silenced until either half is charged above 5%.";
+  else if (s.pairing && !low()) st.textContent = "Pairing mode: both halves pulse blue until a device connects.";
+  else if (low()) st.textContent = "Battery at or below 3%: both halves turn red and the one that needs charging pulses. Press the RGB key to silence.";
+  else if (!s.enabled) st.textContent = "Layer colors are off. Press the RGB key to turn them on.";
+  else if (LAYERS[s.layer].hue === null) st.textContent = "Base layer: LEDs dark (by design).";
+  else st.textContent = `Layer ${LAYERS[s.layer].name}: ${HUE_NAMES[LAYERS[s.layer].hue].toLowerCase()}.`;
+}
+
+function render() {
+  drawLeft(); drawRight(); drawLeds();
+  document.querySelectorAll("#layers button").forEach((b, i) => b.classList.toggle("on", i === s.layer));
+  document.querySelectorAll("#profiles button").forEach((b, i) => b.classList.toggle("on", i === s.profile));
+  ["caps", "num", "scrl"].forEach(k => document.getElementById(k).classList.toggle("on", s[k]));
+  Object.keys(s.mods).forEach(k => document.getElementById("m_" + k).classList.toggle("on", s.mods[k]));
+  document.getElementById("rgbkey").classList.toggle("on", s.enabled);
+  document.getElementById("blv").textContent = s.bl + "%";
+  document.getElementById("brv").textContent = s.br + "%";
+}
+
+// ---- controls ----
+["keysL", "keysR"].forEach(id => { const k = document.getElementById(id); for (let i = 0; i < 21; i++) k.appendChild(document.createElement("div")); });
+LAYERS.forEach((l, i) => {
+  const b = document.createElement("button"); b.textContent = l.name;
+  b.onclick = () => { s.layer = i; render(); };
+  document.getElementById("layers").appendChild(b);
+});
+for (let i = 0; i < 5; i++) {
+  const b = document.createElement("button"); b.textContent = "Profile " + (i + 1);
+  b.onclick = () => { s.profile = i; render(); };
+  document.getElementById("profiles").appendChild(b);
+}
+Object.keys(s.mods).forEach(k => document.getElementById("m_" + k).onclick = () => { s.mods[k] = !s.mods[k]; render(); });
+["caps", "num", "scrl"].forEach(k => document.getElementById(k).onclick = () => { s[k] = !s[k]; render(); });
+document.getElementById("rgbkey").onclick = () => {
+  if (low() && !s.silenced) s.silenced = true; else s.enabled = !s.enabled;
+  render();
+};
+function battery_updated() { if (Math.min(s.bl, s.br) > LOW_PCT + HYST) s.silenced = false; render(); }
+document.getElementById("bl").oninput = e => { s.bl = +e.target.value; battery_updated(); };
+document.getElementById("br").oninput = e => { s.br = +e.target.value; battery_updated(); };
+document.getElementById("conn").onchange = e => { s.connected = e.target.checked; render(); };
+document.getElementById("pairing").onchange = e => { s.pairing = e.target.checked; render(); };
+document.getElementById("usbout").onchange = e => { s.usbOut = e.target.checked; render(); };
+document.getElementById("chl").onchange = e => { s.chl = e.target.checked; render(); };
+document.getElementById("chr").onchange = e => { s.chr = e.target.checked; render(); };
+document.getElementById("power").onclick = () => { s.splash = true; render(); setTimeout(() => { s.splash = false; render(); }, 3000); };
+setInterval(() => { if (!s.splash) { s.wpm.shift(); s.wpm.push(20 + Math.round(Math.random() * 50)); drawLeft(); } }, 1500);
+
+s.splash = true; render(); setTimeout(() => { s.splash = false; render(); }, 3000);
+</script>
+</body>
+</html>

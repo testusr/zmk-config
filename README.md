@@ -121,6 +121,12 @@ the 150 ms before. That keeps fast rolls such as "you" from firing a combo.
 
 ## Displays
 
+**Interactive preview:** download [`docs/display-preview.html`](docs/display-preview.html)
+and open it in a browser to try layers, locks, modifiers, battery levels,
+charging, pairing and the RGB key without flashing anything. It is a mock-up:
+same layout and logic, but fonts differ slightly from the real screens.
+Update it by hand when the screens change.
+
 The nice!view screens, as you look at the keyboard:
 
 **Both halves, top row:** battery (with a ⚡ bolt while charging) on the left;
