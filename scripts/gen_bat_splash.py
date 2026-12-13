@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Generate src/bat_splash_img.c: a 1-bit bat logo for the nice!view splash screen.
 
-The nice!view is 160x68 pixels and is mounted in portrait on the Corne, so
-the image is drawn upright in a 68x160 frame and then rotated into display
-coordinates the same way ZMK's nice!view widgets do (user's top = display's
-right edge).
+The nice!view is 160x68 pixels and is mounted in portrait on the Corne.
+By default the bat runs vertically along the long side of the screen (wings
+pointing up and down as you look at the keyboard, head toward the left),
+which lets it be much bigger. Use --upright for a small bat drawn upright
+across the narrow side instead.
 
 Run from the repo root:  python3 scripts/gen_bat_splash.py
-Add --preview to print the image as text.
+Add --preview to print the image as text (as you look at the keyboard).
 """
 import math
 import sys
@@ -15,11 +16,19 @@ import sys
 USER_W, USER_H = 68, 160       # portrait, as you look at the keyboard
 DISP_W, DISP_H = USER_H, USER_W  # 160x68, as the display is wired
 SS = 4                          # supersampling per axis for smoother edges
+UPRIGHT = "--upright" in sys.argv
 
-# Oval and bat size in user pixels
-OVAL_RX, OVAL_RY = 32.5, 19.0
+if UPRIGHT:
+    # drawn in the 68x160 portrait frame, then rotated onto the display
+    FRAME_W, FRAME_H = USER_W, USER_H
+    OVAL_RX, OVAL_RY = 32.5, 19.0
+    BAT_HALF_W = 27.0           # bat spans x in [-7, 7] -> +-27 px
+else:
+    # drawn straight in the 160x68 display frame: vertical as you look at it
+    FRAME_W, FRAME_H = DISP_W, DISP_H
+    OVAL_RX, OVAL_RY = 78.0, 32.5
+    BAT_HALF_W = 64.0
 OVAL_BORDER = 2.5
-BAT_HALF_W = 27.0               # bat spans x in [-7, 7] -> +-27 px
 
 
 def bat_top(ax):
@@ -53,8 +62,8 @@ def in_bat(x, y):
 
 
 def ink(px, py):
-    """True if the user-oriented pixel centre (px, py) is black."""
-    cx, cy = USER_W / 2, USER_H / 2
+    """True if the frame pixel centre (px, py) is black."""
+    cx, cy = FRAME_W / 2, FRAME_H / 2
     dx, dy = px - cx, py - cy
     # Oval border ring
     r_out = (dx / OVAL_RX) ** 2 + (dy / OVAL_RY) ** 2
@@ -66,11 +75,11 @@ def ink(px, py):
     return in_bat(dx / scale, -dy / scale)
 
 
-def render_user():
+def render_frame():
     img = []
-    for y in range(USER_H):
+    for y in range(FRAME_H):
         row = []
-        for x in range(USER_W):
+        for x in range(FRAME_W):
             hits = sum(ink(x + (i + 0.5) / SS, y + (j + 0.5) / SS)
                        for i in range(SS) for j in range(SS))
             row.append(hits * 2 >= SS * SS)
@@ -85,6 +94,20 @@ def to_display(user):
         for c in range(DISP_W):      # display col  = user row, reversed
             disp[r][c] = user[USER_H - 1 - c][r]
     return disp
+
+
+def to_user(disp):
+    """Inverse of to_display: what you see looking at the keyboard."""
+    return [[disp[ux][USER_H - 1 - uy] for ux in range(USER_W)] for uy in range(USER_H)]
+
+
+def render_display():
+    frame = render_frame()
+    return to_display(frame) if UPRIGHT else frame
+
+
+def render_user():
+    return to_user(render_display())
 
 
 def pack_i1(disp):
@@ -102,14 +125,15 @@ def pack_i1(disp):
 
 
 def main():
-    user = render_user()
+    disp = render_display()
+    user = to_user(disp)
     if "--preview" in sys.argv:
         for row in user:
             line = "".join("#" if p else "." for p in row).rstrip(".")
             if line:
                 print(line)
         return
-    data = pack_i1(to_display(user))
+    data = pack_i1(disp)
     lines = []
     for i in range(0, len(data), 16):
         lines.append("    " + ", ".join(f"0x{b:02x}" for b in data[i:i + 16]) + ",")
