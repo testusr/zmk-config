@@ -137,7 +137,7 @@ static void locks_text(char *out, size_t len) {
     zmk_hid_indicators_t leds = zmk_hid_indicators_get_current_profile();
     bool num = leds & LED_NUM_LOCK, scrl = leds & LED_SCROLL_LOCK;
     snprintf(out, len, "%s%s%s%s", (leds & LED_CAPS_LOCK) ? "\x02" : "", num ? "num" : "",
-             (num && scrl) ? " " : "", scrl ? "scrl" : "");
+             (num && scrl) ? "\n" : "", scrl ? "scrl" : ""); // one per line
 }
 
 static void output_text(char *out, size_t len) {
@@ -159,7 +159,7 @@ static void output_text(char *out, size_t len) {
 }
 
 INDICATOR(output, 34, 0, 34, 17, STYLE_RIGHT, output_text);
-INDICATOR(locks, 0, 76, 68, 50, STYLE_CENTER, locks_text); // where the circles were
+INDICATOR(locks, 0, 68, 68, 68, STYLE_CENTER, locks_text); // where the circles were
 static struct indicator *const indicators[] = {&output, &locks};
 
 static const struct blank blanks[] = {
