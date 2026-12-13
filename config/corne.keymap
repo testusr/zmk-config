@@ -51,6 +51,13 @@
     };
 
     behaviors {
+        // RGB on/off key: layer colors on/off; silences the low-battery pulse
+        rgb_lt: rgb_lt {
+            compatible = "zmk,behavior-rgb-layer-toggle";
+            #binding-cells = <0>;
+            display-name = "RGB layers";
+        };
+
         // Vial key override: Alt+I -> [ (Alt suppressed), base layer only
         alt_lbkt: alt_lbkt {
             compatible = "zmk,behavior-mod-morph";
@@ -125,7 +132,7 @@
             bindings = <
 &trans  &none      &none     &none     &none      &none     &kp F10   &kp F7    &kp F8  &kp F9  &trans  &trans
 &trans  &kp LCTRL  &kp LALT  &kp LGUI  &kp LSHFT  &none     &kp F11   &kp F4    &kp F5  &kp F6  &trans  &trans
-&trans  &macro_3   &macro_2  &macro_0  &macro_1   &none     &kp F12   &kp F1    &kp F2  &kp F3  &trans  &trans
+&trans  &macro_3   &macro_2  &macro_0  &macro_1   &none     &kp F12   &kp F1    &kp F2  &kp F3  &trans  &rgb_lt
                              &trans    &trans     &trans    &kp LBKT  &kp RBKT  &trans
             >;
         };

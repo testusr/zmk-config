@@ -6,3 +6,9 @@
 };
 
 
+
+// Corne v3 LEDs per half: 6 underglow + 21 per-key. Extra length is harmless
+// if your board has fewer LEDs.
+&led_strip {
+    chain-length = <27>;
+};

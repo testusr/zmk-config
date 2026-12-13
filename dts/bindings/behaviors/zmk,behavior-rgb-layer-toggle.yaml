@@ -1,0 +1,5 @@
+description: Toggle per-layer underglow colors (and silence the low-battery pulse)
+
+compatible: "zmk,behavior-rgb-layer-toggle"
+
+include: zero_param.yaml

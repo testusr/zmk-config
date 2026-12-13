@@ -1,4 +1,12 @@
-if(CONFIG_ZMK_BAT_SPLASH)
+if(CONFIG_ZMK_BAT_SPLASH OR CONFIG_ZMK_RGB_LAYERS)
   zephyr_library()
-  zephyr_library_sources(src/bat_splash.c src/bat_splash_img.c)
+  zephyr_library_include_directories(${APPLICATION_SOURCE_DIR}/include)
+
+  zephyr_library_sources_ifdef(CONFIG_ZMK_BAT_SPLASH src/bat_splash.c src/bat_splash_img.c)
+
+  # Layer colors and the battery warning are decided on the left (central) half,
+  # which sends the commands to both halves.
+  if(CONFIG_ZMK_RGB_LAYERS AND ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL))
+    zephyr_library_sources(src/rgb_layers.c)
+  endif()
 endif()
