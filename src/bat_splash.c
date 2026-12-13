@@ -49,11 +49,11 @@ static void show_splash(struct k_work *work) {
     lv_timer_create(splash_done, CONFIG_ZMK_BAT_SPLASH_DURATION_MS, NULL);
 }
 
-K_WORK_DEFINE(show_splash_work, show_splash);
+static K_WORK_DEFINE(show_splash_work, show_splash);
 
 // ZMK starts the display from main(), after SYS_INIT hooks, so wait for it.
 static void wait_for_display(struct k_work *work);
-K_WORK_DELAYABLE_DEFINE(wait_work, wait_for_display);
+static K_WORK_DELAYABLE_DEFINE(splash_wait_work, wait_for_display);
 static uint32_t waited_ms;
 
 static void wait_for_display(struct k_work *work) {
@@ -64,12 +64,12 @@ static void wait_for_display(struct k_work *work) {
     }
     waited_ms += WAIT_POLL_MS;
     if (waited_ms < WAIT_GIVE_UP_MS) {
-        k_work_schedule(&wait_work, K_MSEC(WAIT_POLL_MS));
+        k_work_schedule(&splash_wait_work, K_MSEC(WAIT_POLL_MS));
     }
 }
 
 static int bat_splash_init(void) {
-    k_work_schedule(&wait_work, K_MSEC(WAIT_POLL_MS));
+    k_work_schedule(&splash_wait_work, K_MSEC(WAIT_POLL_MS));
     return 0;
 }
 

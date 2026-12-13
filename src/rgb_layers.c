@@ -183,7 +183,7 @@ static void apply(struct k_work *work) {
 #endif
 }
 
-K_WORK_DELAYABLE_DEFINE(apply_work, apply);
+static K_WORK_DELAYABLE_DEFINE(apply_work, apply);
 
 static void schedule_apply(int delay_ms) { k_work_reschedule(&apply_work, K_MSEC(delay_ms)); }
 

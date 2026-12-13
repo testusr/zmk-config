@@ -532,11 +532,11 @@ static void create_extras(struct k_work *work) {
     lv_timer_create(poll_cb, POLL_MS, NULL);
 }
 
-K_WORK_DEFINE(create_extras_work, create_extras);
+static K_WORK_DEFINE(create_extras_work, create_extras);
 
 /* ZMK starts the display from main(), after SYS_INIT hooks, so wait for it. */
 static void wait_for_display(struct k_work *work);
-K_WORK_DELAYABLE_DEFINE(wait_work, wait_for_display);
+static K_WORK_DELAYABLE_DEFINE(extras_wait_work, wait_for_display);
 static uint32_t waited_ms;
 
 static void wait_for_display(struct k_work *work) {
@@ -546,12 +546,12 @@ static void wait_for_display(struct k_work *work) {
     }
     waited_ms += WAIT_POLL_MS;
     if (waited_ms < WAIT_GIVE_UP_MS) {
-        k_work_schedule(&wait_work, K_MSEC(WAIT_POLL_MS));
+        k_work_schedule(&extras_wait_work, K_MSEC(WAIT_POLL_MS));
     }
 }
 
 static int status_extras_init(void) {
-    k_work_schedule(&wait_work, K_MSEC(WAIT_POLL_MS));
+    k_work_schedule(&extras_wait_work, K_MSEC(WAIT_POLL_MS));
     return 0;
 }
 

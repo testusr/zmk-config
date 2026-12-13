@@ -200,7 +200,7 @@ static void send_changes(struct k_work *work) {
     }
 }
 
-K_WORK_DELAYABLE_DEFINE(send_work, send_changes);
+static K_WORK_DELAYABLE_DEFINE(send_work, send_changes);
 
 void status_link_refresh(void) { k_work_reschedule(&send_work, K_MSEC(SEND_DEBOUNCE_MS)); }
 
