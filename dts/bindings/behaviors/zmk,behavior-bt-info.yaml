@@ -1,7 +1,0 @@
-description: |
-  Internal: carries the left half's Bluetooth profile to the right half so its
-  display can show it. Invoked by src/bt_info.c, not meant for the keymap.
-
-compatible: "zmk,behavior-bt-info"
-
-include: two_param.yaml

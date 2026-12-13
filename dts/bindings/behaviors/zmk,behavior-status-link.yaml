@@ -1,0 +1,8 @@
+description: |
+  Internal: carries status from the left half to the right half so its display
+  can show it (Bluetooth profile, held modifiers, active layer). Invoked by
+  src/status_link.c, not meant for the keymap.
+
+compatible: "zmk,behavior-status-link"
+
+include: two_param.yaml

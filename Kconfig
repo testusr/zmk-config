@@ -10,11 +10,12 @@ config ZMK_BAT_SPLASH_DURATION_MS
     depends on ZMK_BAT_SPLASH
 
 config ZMK_STATUS_EXTRAS
-    bool "Lock keys on the left nice!view; charging, Bluetooth profile and RGB on the right"
+    bool "Extra indicators on the nice!view screens (see src/status_extras.c)"
     default y
     depends on ZMK_DISPLAY && SHIELD_NICE_VIEW
     select LV_USE_CANVAS
     select LV_FONT_MONTSERRAT_16
+    select LV_FONT_MONTSERRAT_10
     select ZMK_HID_INDICATORS if !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
 
 config ZMK_RGB_LAYERS

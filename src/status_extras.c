@@ -11,6 +11,9 @@
  *
  *   right (peripheral) half:
  *     - the picture is blanked out
+ *     - held modifiers ("ctrl alt cmd shft") under the top row
+ *     - while a layer other than Base is held: its name and a cheat sheet of
+ *       the right-hand keys (generated from the keymap, see layer_map.c)
  *     - "rgb" at the bottom while the underglow is on ("low batt" during
  *       the low-battery pulse)
  *
@@ -31,7 +34,7 @@
 
 #define IS_CENTRAL (!IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL))
 
-#include "bt_info.h"
+#include "status_link.h"
 #if IS_CENTRAL
 #include <zmk/hid_indicators.h>
 #if IS_ENABLED(CONFIG_ZMK_BLE)
@@ -39,8 +42,10 @@
 #include <zmk/endpoints.h>
 #endif
 #else
+#include <dt-bindings/zmk/modifiers.h>
 #include <zmk/battery.h>
 #include <zmk/split/bluetooth/peripheral.h>
+#include "layer_map.h"
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include <zmk/rgb_underglow.h>
 #endif
@@ -70,6 +75,7 @@ enum style {
     STYLE_CENTER,  // black text, centered; a leading CAPS_MARK draws the Caps Lock symbol
     STYLE_RIGHT,   // black text, right-aligned (like the stock top row)
     STYLE_BATTERY, // stock battery icon with bolt; text = battery percent
+    STYLE_LAYER_MAP, // layer name + right-hand cheat sheet; text = layer index
 };
 
 #define CAPS_MARK '\x02' // in indicator text: draw the Caps Lock symbol here
@@ -197,17 +203,56 @@ static void rgb_text(char *out, size_t len) {
     struct zmk_led_hsb color = zmk_rgb_underglow_calc_hue(0); // current color
     int effect = zmk_rgb_underglow_calc_effect(0);            // current effect
     if (effect == 1 && color.h == 0) {
-        snprintf(out, len, "low\nbatt"); // breathing red: battery warning
+        snprintf(out, len, "low batt"); // breathing red: battery warning
     } else {
         snprintf(out, len, "rgb");
     }
 #endif
 }
 
+static void mods_text(char *out, size_t len) {
+    uint8_t mods = 0;
+    out[0] = '\0';
+    if (!zmk_split_bt_peripheral_is_connected() || !status_link_mods(&mods) || mods == 0) {
+        return;
+    }
+    const char *names[4];
+    int n = 0;
+    if (mods & (MOD_LCTL | MOD_RCTL)) {
+        names[n++] = "ctrl";
+    }
+    if (mods & (MOD_LALT | MOD_RALT)) {
+        names[n++] = "alt";
+    }
+    if (mods & (MOD_LGUI | MOD_RGUI)) {
+        names[n++] = "cmd";
+    }
+    if (mods & (MOD_LSFT | MOD_RSFT)) {
+        names[n++] = "shft";
+    }
+    for (int i = 0; i < n; i++) { // two per line
+        strncat(out, names[i], len - strlen(out) - 1);
+        if (i < n - 1) {
+            strncat(out, (i % 2 == 0) ? " " : "\n", len - strlen(out) - 1);
+        }
+    }
+}
+
+static void layer_map_text(char *out, size_t len) {
+    uint8_t layer = 0;
+    out[0] = '\0';
+    if (zmk_split_bt_peripheral_is_connected() && status_link_layer(&layer) && layer > 0 &&
+        layer < layer_map_count) {
+        snprintf(out, len, "%u", layer);
+    }
+}
+
 INDICATOR(battery, 0, 0, 34, 17, STYLE_BATTERY, battery_text);
 INDICATOR(output, 34, 0, 34, 17, STYLE_RIGHT, output_text);
-INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 38, 68, 38, STYLE_CENTER, rgb_text);
-static struct indicator *const indicators[] = {&battery, &output, &rgb};
+INDICATOR(mods, 0, 20, 68, 36, STYLE_CENTER, mods_text);
+INDICATOR(layer_map, 0, 58, 68, 76, STYLE_LAYER_MAP, layer_map_text);
+INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 22, 68, 22, STYLE_CENTER, rgb_text);
+static struct indicator *const indicators[] = {&battery, &output, &mods, &layer_map, &rgb};
 
 static const struct blank blanks[] = {
     {0, 18, 68, DISPLAY_LONG_SIDE - 18}, // picture
@@ -294,6 +339,38 @@ static void draw_text(lv_layer_t *layer, const struct indicator *ind, const char
     }
 }
 
+#if !IS_CENTRAL
+// Layer name, then the right half's inner five columns (3 rows) and its
+// three thumbs, one small label per key; empty keys show as a dot.
+#define CELL 13
+static void draw_layer_map(lv_layer_t *layer, const struct indicator *ind, uint8_t index) {
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.color = INK;
+    label.align = LV_TEXT_ALIGN_CENTER;
+
+    label.font = &lv_font_montserrat_16;
+    label.text = layer_map_names[index];
+    lv_area_t title = {0, 0, ind->w - 1, 16};
+    lv_draw_label(layer, &label, &title);
+
+    label.font = &lv_font_montserrat_10;
+    int x0 = (ind->w - LAYER_MAP_COLS * CELL) / 2;
+    for (int i = 0; i < LAYER_MAP_CELLS; i++) {
+        int row = i / LAYER_MAP_COLS, col = i % LAYER_MAP_COLS; // thumbs: row 3, cols 0-2
+        int x = x0 + col * CELL, y = 18 + row * (CELL + 1);
+        const char *txt = layer_map_labels[index][i];
+        if (txt[0] == '\0') {
+            fill(layer, x + CELL / 2 - 1, y + CELL / 2 - 1, 2, 2, INK);
+            continue;
+        }
+        label.text = txt;
+        lv_area_t cell = {x - 2, y, x + CELL + 1, y + CELL - 1}; // a little room for 2 chars
+        lv_draw_label(layer, &label, &cell);
+    }
+}
+#endif
+
 static void redraw(struct indicator *ind, const char *text) {
     lv_canvas_fill_bg(ind->draw_canvas, PAPER, LV_OPA_COVER);
 
@@ -301,6 +378,10 @@ static void redraw(struct indicator *ind, const char *text) {
     lv_canvas_init_layer(ind->draw_canvas, &layer);
     if (ind->style == STYLE_BATTERY) {
         draw_charging_battery(&layer, (uint8_t)atoi(text));
+#if !IS_CENTRAL
+    } else if (ind->style == STYLE_LAYER_MAP) {
+        draw_layer_map(&layer, ind, (uint8_t)atoi(text));
+#endif
     } else {
         draw_text(&layer, ind, text);
     }
