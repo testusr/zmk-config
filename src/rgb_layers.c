@@ -7,6 +7,9 @@
  * so the two halves can differ: when a battery is low, both halves turn red
  * but only the half that needs charging pulses.
  *
+ * While the active Bluetooth profile is waiting to pair, both halves pulse
+ * blue (the low-battery warning still wins).
+ *
  * &rgb_lt (the toggle key):
  *   - normally switches the layer colors on/off
  *   - while the low-battery pulse is showing, silences it until the battery
@@ -28,6 +31,10 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/layer_state_changed.h>
 #include <zmk/events/battery_state_changed.h>
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+#include <zmk/ble.h>
+#include <zmk/events/ble_active_profile_changed.h>
+#endif
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
 #include <zmk/events/split_peripheral_status_changed.h>
 #include <zmk/events/position_state_changed.h>
@@ -109,6 +116,16 @@ static bool low(uint8_t level) { return level <= CONFIG_ZMK_RGB_LAYERS_LOW_BATTE
 
 static bool battery_low(void) { return low(battery_left) || low(battery_right); }
 
+#define PAIRING_HUE 240 // blue
+
+static bool pairing(void) {
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+    return zmk_ble_active_profile_is_open();
+#else
+    return false;
+#endif
+}
+
 static struct led_state wanted(enum half half) {
     struct led_state st = {.on = 0, .effect = EFFECT_SOLID, .color = 0};
 
@@ -118,6 +135,10 @@ static struct led_state wanted(enum half half) {
         st.on = 1;
         st.effect = low(level) ? EFFECT_BREATHE : EFFECT_SOLID;
         st.color = RGB_COLOR_HSB_VAL(0, 100, CONFIG_ZMK_RGB_LAYERS_LOW_BATTERY_BRIGHTNESS);
+    } else if (pairing()) {
+        st.on = 1;
+        st.effect = EFFECT_BREATHE;
+        st.color = RGB_COLOR_HSB_VAL(PAIRING_HUE, 100, CONFIG_ZMK_RGB_LAYERS_BRIGHTNESS);
     } else if (layers_enabled && active_layer < ARRAY_SIZE(layer_colors) &&
                layer_colors[active_layer].hue >= 0) {
         st.on = 1;
@@ -192,6 +213,13 @@ static int rgb_layers_listener(const zmk_event_t *eh) {
         return ZMK_EV_EVENT_BUBBLE;
     }
 
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+    if (as_zmk_ble_active_profile_changed(eh) != NULL) {
+        schedule_apply(APPLY_DEBOUNCE_MS); // pairing mode may have started or ended
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+#endif
+
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
     const struct zmk_peripheral_battery_state_changed *pbat =
         as_zmk_peripheral_battery_state_changed(eh);
@@ -217,6 +245,9 @@ static int rgb_layers_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(rgb_layers, rgb_layers_listener);
 ZMK_SUBSCRIPTION(rgb_layers, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(rgb_layers, zmk_battery_state_changed);
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+ZMK_SUBSCRIPTION(rgb_layers, zmk_ble_active_profile_changed);
+#endif
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
 ZMK_SUBSCRIPTION(rgb_layers, zmk_peripheral_battery_state_changed);
 ZMK_SUBSCRIPTION(rgb_layers, zmk_split_peripheral_status_changed);
