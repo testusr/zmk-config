@@ -92,6 +92,9 @@ static void send_info(struct k_work *work) {
     if (zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB) {
         flags |= BT_INFO_USB;
     }
+    if (zmk_ble_active_profile_is_open()) {
+        flags |= BT_INFO_OPEN;
+    }
 
     struct zmk_behavior_binding binding = {
         .behavior_dev = "bt_info",

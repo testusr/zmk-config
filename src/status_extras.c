@@ -1,22 +1,29 @@
 /*
- * Extra indicators on the nice!view status screens.
+ * Changes to the nice!view status screens (as you look at the keyboard):
+ *
+ *   both halves, top row: battery on the left (bolt inside while charging),
+ *     Bluetooth symbol + profile number on the right (USB symbol when typing
+ *     over USB, X when the computer is not connected, gear while pairing)
  *
  *   left (central) half:
- *     - active lock keys (CAPS / NUM / SCRL), inside the WPM box
- *     (the stock screen already shows a bolt in the battery while charging)
+ *     - the five Bluetooth profile circles are blanked out
+ *     - CAPS / NUM / SCRL label inside the WPM box while a lock is on
+ *
  *   right (peripheral) half:
- *     - charging bolt next to the battery while USB power is connected
- *     - Bluetooth profile of the left half (or USB), under the battery
- *     - underglow state (RGB OFF, color name, LOW BATT), at the bottom
+ *     - the picture is blanked out
+ *     - "RGB" at the bottom while the underglow is on ("LOW BATT" during
+ *       the low-battery pulse)
  *
  * Each indicator is drawn upright on a small canvas and rotated like ZMK's own
  * nice!view widgets, so it reads correctly on the portrait-mounted display.
- * An indicator is hidden while it has nothing to show.
+ * An indicator is hidden while it has nothing to show, which lets the stock
+ * screen show through.
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <lvgl.h>
 
@@ -24,10 +31,16 @@
 
 #define IS_CENTRAL (!IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL))
 
+#include "bt_info.h"
 #if IS_CENTRAL
 #include <zmk/hid_indicators.h>
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+#include <zmk/ble.h>
+#include <zmk/endpoints.h>
+#endif
 #else
-#include "bt_info.h"
+#include <zmk/battery.h>
+#include <zmk/split/bluetooth/peripheral.h>
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include <zmk/rgb_underglow.h>
 #endif
@@ -37,6 +50,7 @@
 #endif
 
 #define DISPLAY_LONG_SIDE 160 // nice!view: 160x68, long side runs top-to-bottom
+#define DISPLAY_SHORT_SIDE 68
 #define POLL_MS 300
 #define WAIT_POLL_MS 50
 #define WAIT_GIVE_UP_MS 10000
@@ -52,10 +66,16 @@
 
 #define TEXT_LEN 24
 
+enum style {
+    STYLE_PILL,        // white text centered on a black rounded box
+    STYLE_PLAIN_RIGHT, // black text, right-aligned (like the stock top row)
+    STYLE_BATTERY,     // stock battery icon with bolt; text = battery percent
+};
+
 struct indicator {
     /* position and size as you look at the keyboard (68 wide, 160 tall) */
     int16_t x, y, w, h;
-    bool pill; // white text on a black rounded box (else plain black text)
+    enum style style;
     void (*get_text)(char *out, size_t len);
     uint8_t *draw_buf;  // upright, w x h
     uint8_t *shown_buf; // rotated, h x w
@@ -64,20 +84,39 @@ struct indicator {
     char current[TEXT_LEN];
 };
 
-#define INDICATOR(name, x_, y_, w_, h_, pill_, fn)                                                 \
+#define INDICATOR(name, x_, y_, w_, h_, style_, fn)                                                \
     static uint8_t name##_draw[CANVAS_BYTES(w_, h_)];                                              \
     static uint8_t name##_shown[CANVAS_BYTES(h_, w_)];                                             \
     static struct indicator name = {.x = x_,                                                       \
                                     .y = y_,                                                       \
                                     .w = w_,                                                       \
                                     .h = h_,                                                       \
-                                    .pill = pill_,                                                 \
+                                    .style = style_,                                               \
                                     .get_text = fn,                                                \
                                     .draw_buf = name##_draw,                                       \
                                     .shown_buf = name##_shown,                                     \
                                     .current = "\x01"}
 
-/* ---- what to show ---- */
+/* Areas painted blank over parts of the stock screen (x, y, w, h). */
+struct blank {
+    int16_t x, y, w, h;
+};
+
+/* ---- shared: top-row output symbol ---- */
+
+static void format_output(char *out, size_t len, uint8_t profile, uint8_t flags) {
+    if (flags & BT_INFO_USB) {
+        snprintf(out, len, LV_SYMBOL_USB);
+    } else if (flags & BT_INFO_OPEN) {
+        snprintf(out, len, LV_SYMBOL_SETTINGS " %d", profile + 1);
+    } else if (flags & BT_INFO_CONNECTED) {
+        snprintf(out, len, LV_SYMBOL_BLUETOOTH " %d", profile + 1);
+    } else {
+        snprintf(out, len, LV_SYMBOL_CLOSE " %d", profile + 1);
+    }
+}
+
+/* ---- left half ---- */
 
 #if IS_CENTRAL
 
@@ -104,56 +143,64 @@ static void locks_text(char *out, size_t len) {
     }
 }
 
-INDICATOR(locks, 0, 23, 68, 38, true, locks_text);
-static struct indicator *const indicators[] = {&locks};
+static void output_text(char *out, size_t len) {
+#if IS_ENABLED(CONFIG_ZMK_BLE)
+    uint8_t flags = 0;
+    if (zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB) {
+        flags |= BT_INFO_USB;
+    }
+    if (zmk_ble_active_profile_is_open()) {
+        flags |= BT_INFO_OPEN;
+    }
+    if (zmk_ble_active_profile_is_connected()) {
+        flags |= BT_INFO_CONNECTED;
+    }
+    format_output(out, len, zmk_ble_active_profile_index(), flags);
+#else
+    out[0] = '\0';
+#endif
+}
 
-#else /* right half */
+INDICATOR(output, 34, 0, 34, 17, STYLE_PLAIN_RIGHT, output_text);
+INDICATOR(locks, 0, 23, 68, 38, STYLE_PILL, locks_text);
+static struct indicator *const indicators[] = {&output, &locks};
 
-static void charging_text(char *out, size_t len) {
+static const struct blank blanks[] = {
+    {0, 68, 68, 68}, // Bluetooth profile circles
+};
+
+/* ---- right half ---- */
+
+#else
+
+static void battery_text(char *out, size_t len) {
     bool vbus = false;
 #if defined(CONFIG_SOC_SERIES_NRF52X) && defined(POWER_USBREGSTATUS_VBUSDETECT_Msk)
     // The right half has no USB stack, so ask the chip whether USB power is present.
     vbus = (NRF_POWER->USBREGSTATUS & POWER_USBREGSTATUS_VBUSDETECT_Msk) != 0;
 #endif
-    snprintf(out, len, "%s", vbus ? LV_SYMBOL_CHARGE : "");
+    if (vbus) {
+        snprintf(out, len, "%u", zmk_battery_state_of_charge());
+    } else {
+        out[0] = '\0'; // not charging: the stock battery icon shows through
+    }
 }
 
-static void bluetooth_text(char *out, size_t len) {
+static void output_text(char *out, size_t len) {
     uint8_t profile, flags;
-    if (!bt_info_get(&profile, &flags)) {
-        out[0] = '\0';
+    if (!zmk_split_bt_peripheral_is_connected() || !bt_info_get(&profile, &flags)) {
+        out[0] = '\0'; // not linked to the left half: stock X shows through
         return;
     }
-    if (flags & BT_INFO_USB) {
-        snprintf(out, len, LV_SYMBOL_USB " USB");
-    } else if (flags & BT_INFO_CONNECTED) {
-        snprintf(out, len, LV_SYMBOL_BLUETOOTH " %d", profile + 1);
-    } else {
-        snprintf(out, len, LV_SYMBOL_BLUETOOTH " %d " LV_SYMBOL_CLOSE, profile + 1);
-    }
-}
-
-#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
-static const char *color_name(uint16_t hue) {
-    switch (hue) {
-    case 0:
-        return "RED";
-    case 60:
-        return "YELLOW";
-    case 120:
-        return "GREEN";
-    case 240:
-        return "BLUE";
-    default:
-        return "ON";
-    }
+    format_output(out, len, profile, flags);
 }
 
 static void rgb_text(char *out, size_t len) {
+    out[0] = '\0';
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
     bool on = false;
     zmk_rgb_underglow_get_state(&on);
     if (!on) {
-        snprintf(out, len, "RGB\nOFF");
         return;
     }
     struct zmk_led_hsb color = zmk_rgb_underglow_calc_hue(0); // current color
@@ -161,50 +208,87 @@ static void rgb_text(char *out, size_t len) {
     if (effect == 1 && color.h == 0) {
         snprintf(out, len, "LOW\nBATT"); // breathing red: battery warning
     } else {
-        snprintf(out, len, "RGB\n%s", color_name(color.h));
+        snprintf(out, len, "RGB");
     }
-}
-#else
-static void rgb_text(char *out, size_t len) { out[0] = '\0'; }
 #endif
+}
 
-// Stock right screen: battery at x 0-33, connection symbol at the right, top row.
-INDICATOR(charging, 34, 0, 16, 16, false, charging_text);
-INDICATOR(bluetooth, 0, 18, 68, 22, true, bluetooth_text);
-INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 38, 68, 38, true, rgb_text);
-static struct indicator *const indicators[] = {&charging, &bluetooth, &rgb};
+INDICATOR(battery, 0, 0, 34, 17, STYLE_BATTERY, battery_text);
+INDICATOR(output, 34, 0, 34, 17, STYLE_PLAIN_RIGHT, output_text);
+INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 38, 68, 38, STYLE_PILL, rgb_text);
+static struct indicator *const indicators[] = {&battery, &output, &rgb};
+
+static const struct blank blanks[] = {
+    {0, 18, 68, DISPLAY_LONG_SIDE - 18}, // picture
+};
 
 #endif
 
 /* ---- drawing ---- */
+
+LV_IMG_DECLARE(bolt); // from ZMK's nice!view widgets
+
+static void fill(lv_layer_t *layer, int x, int y, int w, int h, lv_color_t color) {
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = color;
+    lv_area_t area = {x, y, x + w - 1, y + h - 1};
+    lv_draw_rect(layer, &dsc, &area);
+}
+
+// Same geometry as ZMK's nice!view draw_battery(), always with the bolt.
+static void draw_charging_battery(lv_layer_t *layer, uint8_t level) {
+    fill(layer, 0, 2, 29, 12, INK);
+    fill(layer, 1, 3, 27, 10, PAPER);
+    fill(layer, 2, 4, (level + 2) / 4, 8, INK);
+    fill(layer, 30, 5, 3, 6, INK);
+    fill(layer, 31, 6, 1, 4, PAPER);
+
+    lv_draw_image_dsc_t img;
+    lv_draw_image_dsc_init(&img);
+    img.src = &bolt;
+    lv_area_t coords = {9, -1, 9 + bolt.header.w - 1, -1 + bolt.header.h - 1};
+    lv_draw_image(layer, &img, &coords);
+}
+
+static void draw_text(lv_layer_t *layer, const struct indicator *ind, const char *text) {
+    lv_draw_label_dsc_t label;
+    lv_draw_label_dsc_init(&label);
+    label.font = &lv_font_montserrat_16;
+    label.text = text;
+
+    if (ind->style == STYLE_PILL) {
+        lv_draw_rect_dsc_t box;
+        lv_draw_rect_dsc_init(&box);
+        box.bg_color = INK;
+        box.radius = 6;
+        lv_area_t box_area = {2, 1, ind->w - 3, ind->h - 2};
+        lv_draw_rect(layer, &box, &box_area);
+
+        label.color = PAPER;
+        label.align = LV_TEXT_ALIGN_CENTER;
+        int lines = strchr(text, '\n') != NULL ? 2 : 1;
+        int top = (ind->h - lines * lv_font_get_line_height(label.font)) / 2;
+        lv_area_t area = {0, top < 0 ? 0 : top, ind->w - 1, ind->h - 1};
+        lv_draw_label(layer, &label, &area);
+    } else {
+        label.color = INK;
+        label.align = LV_TEXT_ALIGN_RIGHT;
+        lv_area_t area = {0, 0, ind->w - 1, ind->h - 1};
+        lv_draw_label(layer, &label, &area);
+    }
+}
 
 static void redraw(struct indicator *ind, const char *text) {
     lv_canvas_fill_bg(ind->draw_canvas, PAPER, LV_OPA_COVER);
 
     lv_layer_t layer;
     lv_canvas_init_layer(ind->draw_canvas, &layer);
-
-    if (ind->pill) {
-        lv_draw_rect_dsc_t box;
-        lv_draw_rect_dsc_init(&box);
-        box.bg_color = INK;
-        box.radius = 6;
-        lv_area_t box_area = {2, 1, ind->w - 3, ind->h - 2};
-        lv_draw_rect(&layer, &box, &box_area);
+    if (ind->style == STYLE_BATTERY) {
+        draw_charging_battery(&layer, (uint8_t)atoi(text));
+    } else {
+        draw_text(&layer, ind, text);
     }
-
-    lv_draw_label_dsc_t label;
-    lv_draw_label_dsc_init(&label);
-    label.color = ind->pill ? PAPER : INK;
-    label.font = &lv_font_montserrat_16;
-    label.align = LV_TEXT_ALIGN_CENTER;
-    label.text = text;
-    int lines = strchr(text, '\n') != NULL ? 2 : 1;
-    int text_h = lines * lv_font_get_line_height(&lv_font_montserrat_16);
-    int top = (ind->h - text_h) / 2;
-    lv_area_t text_area = {0, top < 0 ? 0 : top, ind->w - 1, ind->h - 1};
-    lv_draw_label(&layer, &label, &text_area);
-
     lv_canvas_finish_layer(ind->draw_canvas, &layer);
 
     // Same rotation as ZMK's nice!view widgets, so it reads upright.
@@ -237,9 +321,24 @@ static void poll_cb(lv_timer_t *timer) {
     }
 }
 
+/* As you look at the keyboard, the display's right edge is the top and its
+ * top edge is the left side. */
+static void place(lv_obj_t *obj, int x, int y, int w, int h) {
+    lv_obj_set_pos(obj, DISPLAY_LONG_SIDE - y - h, x);
+    lv_obj_set_size(obj, h, w);
+}
+
 // Runs on the display work queue, after ZMK has loaded the status screen.
 static void create_extras(struct k_work *work) {
     lv_obj_t *screen = lv_screen_active();
+
+    for (size_t i = 0; i < ARRAY_SIZE(blanks); i++) {
+        lv_obj_t *panel = lv_obj_create(screen);
+        lv_obj_remove_style_all(panel);
+        lv_obj_set_style_bg_color(panel, PAPER, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, LV_PART_MAIN);
+        place(panel, blanks[i].x, blanks[i].y, blanks[i].w, blanks[i].h);
+    }
 
     for (size_t i = 0; i < ARRAY_SIZE(indicators); i++) {
         struct indicator *ind = indicators[i];
@@ -250,8 +349,6 @@ static void create_extras(struct k_work *work) {
 
         ind->shown_canvas = lv_canvas_create(screen);
         lv_canvas_set_buffer(ind->shown_canvas, ind->shown_buf, ind->h, ind->w, CF);
-        // As you look at the keyboard, the display's right edge is the top
-        // and its top edge is the left side.
         lv_obj_set_pos(ind->shown_canvas, DISPLAY_LONG_SIDE - ind->y - ind->h, ind->x);
         lv_obj_add_flag(ind->shown_canvas, LV_OBJ_FLAG_HIDDEN);
     }
