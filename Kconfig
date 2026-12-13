@@ -10,7 +10,7 @@ config ZMK_BAT_SPLASH_DURATION_MS
     depends on ZMK_BAT_SPLASH
 
 config ZMK_STATUS_EXTRAS
-    bool "Lock keys on the left nice!view, RGB state on the right"
+    bool "Lock keys on the left nice!view; charging, Bluetooth profile and RGB on the right"
     default y
     depends on ZMK_DISPLAY && SHIELD_NICE_VIEW
     select LV_USE_CANVAS

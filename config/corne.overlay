@@ -12,3 +12,14 @@
 &led_strip {
     chain-length = <27>;
 };
+
+// Carries the Bluetooth profile from the left half to the right half's
+// display (see src/bt_info.c). Defined here so both halves have it.
+/ {
+    behaviors {
+        bt_info: bt_info {
+            compatible = "zmk,behavior-bt-info";
+            #binding-cells = <2>;
+        };
+    };
+};
