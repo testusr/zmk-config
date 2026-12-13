@@ -11,7 +11,8 @@
  *
  *   right (peripheral) half:
  *     - the picture is blanked out
- *     - held modifiers ("ctrl alt cmd shft") under the top row
+ *     - held modifiers as symbols under the top row, each in a fixed slot:
+ *       control, option (alt), shift, command
  *     - while a layer other than Base is held: its name and a cheat sheet of
  *       the right-hand keys (generated from the keymap, see layer_map.c)
  *     - "rgb" at the bottom while the underglow is on ("low batt" during
@@ -76,6 +77,7 @@ enum style {
     STYLE_RIGHT,   // black text, right-aligned (like the stock top row)
     STYLE_BATTERY, // stock battery icon with bolt; text = battery percent
     STYLE_LAYER_MAP, // layer name + right-hand cheat sheet; text = layer index
+    STYLE_MODS,      // modifier symbols in fixed slots; text = bitmask of held slots
 };
 
 #define CAPS_MARK '\x02' // in indicator text: draw the Caps Lock symbol here
@@ -210,32 +212,29 @@ static void rgb_text(char *out, size_t len) {
 #endif
 }
 
+/* Modifier slots, left to right in the usual Mac order. */
+enum { SLOT_CTRL, SLOT_ALT, SLOT_SHIFT, SLOT_CMD, SLOT_COUNT };
+
 static void mods_text(char *out, size_t len) {
     uint8_t mods = 0;
     out[0] = '\0';
     if (!zmk_split_bt_peripheral_is_connected() || !status_link_mods(&mods) || mods == 0) {
         return;
     }
-    const char *names[4];
-    int n = 0;
+    unsigned slots = 0;
     if (mods & (MOD_LCTL | MOD_RCTL)) {
-        names[n++] = "ctrl";
+        slots |= 1 << SLOT_CTRL;
     }
     if (mods & (MOD_LALT | MOD_RALT)) {
-        names[n++] = "alt";
-    }
-    if (mods & (MOD_LGUI | MOD_RGUI)) {
-        names[n++] = "cmd";
+        slots |= 1 << SLOT_ALT;
     }
     if (mods & (MOD_LSFT | MOD_RSFT)) {
-        names[n++] = "shft";
+        slots |= 1 << SLOT_SHIFT;
     }
-    for (int i = 0; i < n; i++) { // two per line
-        strncat(out, names[i], len - strlen(out) - 1);
-        if (i < n - 1) {
-            strncat(out, (i % 2 == 0) ? " " : "\n", len - strlen(out) - 1);
-        }
+    if (mods & (MOD_LGUI | MOD_RGUI)) {
+        slots |= 1 << SLOT_CMD;
     }
+    snprintf(out, len, "%u", slots);
 }
 
 static void layer_map_text(char *out, size_t len) {
@@ -249,7 +248,7 @@ static void layer_map_text(char *out, size_t len) {
 
 INDICATOR(battery, 0, 0, 34, 17, STYLE_BATTERY, battery_text);
 INDICATOR(output, 34, 0, 34, 17, STYLE_RIGHT, output_text);
-INDICATOR(mods, 0, 20, 68, 36, STYLE_CENTER, mods_text);
+INDICATOR(mods, 0, 22, 68, 15, STYLE_MODS, mods_text);
 INDICATOR(layer_map, 0, 58, 68, 76, STYLE_LAYER_MAP, layer_map_text);
 INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 22, 68, 22, STYLE_CENTER, rgb_text);
 static struct indicator *const indicators[] = {&battery, &output, &mods, &layer_map, &rgb};
@@ -371,6 +370,91 @@ static void draw_layer_map(lv_layer_t *layer, const struct indicator *ind, uint8
 }
 #endif
 
+#if !IS_CENTRAL
+// Modifier symbols as 1-bit pixel art (the screen fonts have no such glyphs).
+struct glyph {
+    uint8_t w, h;
+    const char *rows[13];
+};
+
+static const struct glyph mod_glyphs[SLOT_COUNT] = {
+    [SLOT_CTRL] = {11, 6, {
+        ".....#.....",
+        "....###....",
+        "...##.##...",
+        "..##...##..",
+        ".##.....##.",
+        "##.......##",
+    }},
+    [SLOT_ALT] = {13, 9, {
+        "####....#####",
+        "####....#####",
+        "..##.........",
+        "...##........",
+        "....##.......",
+        ".....##......",
+        "......##.....",
+        ".......######",
+        ".......######",
+    }},
+    [SLOT_SHIFT] = {13, 13, {
+        "......#......",
+        ".....#.#.....",
+        "....#...#....",
+        "...#.....#...",
+        "..#.......#..",
+        ".#.........#.",
+        "####.....####",
+        "...#.....#...",
+        "...#.....#...",
+        "...#.....#...",
+        "...#.....#...",
+        "...#.....#...",
+        "...#######...",
+    }},
+    [SLOT_CMD] = {11, 11, {
+        ".##.....##.",
+        "#..#...#..#",
+        "#..#...#..#",
+        ".#########.",
+        "...#...#...",
+        "...#...#...",
+        "...#...#...",
+        ".#########.",
+        "#..#...#..#",
+        "#..#...#..#",
+        ".##.....##.",
+    }},
+};
+
+static void draw_glyph(lv_layer_t *layer, const struct glyph *g, int cx, int cy) {
+    int x0 = cx - g->w / 2, y0 = cy - g->h / 2;
+    for (int y = 0; y < g->h; y++) {
+        for (int x = 0; x < g->w; x++) { // runs of ink become one rectangle
+            if (g->rows[y][x] != '#') {
+                continue;
+            }
+            int run = 1;
+            while (x + run < g->w && g->rows[y][x + run] == '#') {
+                run++;
+            }
+            fill(layer, x0 + x, y0 + y, run, 1, INK);
+            x += run - 1;
+        }
+    }
+}
+
+// One 17 px slot per modifier; a held one shows its symbol, others stay empty.
+static void draw_mods(lv_layer_t *layer, const struct indicator *ind, unsigned slots) {
+    int slot_w = ind->w / SLOT_COUNT;
+    for (int i = 0; i < SLOT_COUNT; i++) {
+        if (slots & (1u << i)) {
+            draw_glyph(layer, &mod_glyphs[i], i * slot_w + slot_w / 2, ind->h / 2);
+        }
+    }
+}
+#endif
+
 static void redraw(struct indicator *ind, const char *text) {
     lv_canvas_fill_bg(ind->draw_canvas, PAPER, LV_OPA_COVER);
 
@@ -381,6 +465,8 @@ static void redraw(struct indicator *ind, const char *text) {
 #if !IS_CENTRAL
     } else if (ind->style == STYLE_LAYER_MAP) {
         draw_layer_map(&layer, ind, (uint8_t)atoi(text));
+    } else if (ind->style == STYLE_MODS) {
+        draw_mods(&layer, ind, (unsigned)atoi(text));
 #endif
     } else {
         draw_text(&layer, ind, text);
