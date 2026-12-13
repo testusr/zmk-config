@@ -3,7 +3,9 @@
  *
  * Runs on the left (central) half only, which knows the active layer and both
  * battery levels. It drives the LEDs by invoking ZMK's own &rgb_ug behavior,
- * which ZMK forwards to the right half too, so both halves always match.
+ * once for its own LEDs and once (over the split link) for the right half's,
+ * so the two halves can differ: when a battery is low, both halves turn red
+ * but only the half that needs charging pulses.
  *
  * &rgb_lt (the toggle key):
  *   - normally switches the layer colors on/off
@@ -29,6 +31,7 @@
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
 #include <zmk/events/split_peripheral_status_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/split/central.h>
 #endif
 
 LOG_MODULE_REGISTER(rgb_layers, CONFIG_ZMK_LOG_LEVEL);
@@ -60,12 +63,19 @@ static uint8_t battery_left = 100;
 static uint8_t battery_right = 100;
 static uint8_t active_layer;
 
-/* What both halves were last told, so only changes are sent. */
-static int sent_on = -1;
-static int sent_effect = -1;
-static int64_t sent_color = -1;
+/* Each half's LEDs are commanded separately. */
+enum half { HALF_LEFT, HALF_RIGHT, HALF_COUNT };
 
-static void invoke_rgb(uint32_t cmd, uint32_t param) {
+struct led_state {
+    int on;         // -1 = unknown
+    int effect;     // -1 = unknown
+    int64_t color;  // -1 = unknown
+};
+
+/* What each half was last told, so only changes are sent. */
+static struct led_state sent[HALF_COUNT] = {{-1, -1, -1}, {-1, -1, -1}};
+
+static void invoke_rgb(enum half half, uint32_t cmd, uint32_t param) {
     struct zmk_behavior_binding binding = {
         .behavior_dev = "rgb_ug",
         .param1 = cmd,
@@ -79,46 +89,61 @@ static void invoke_rgb(uint32_t cmd, uint32_t param) {
         .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
 #endif
     };
-    int err = zmk_behavior_invoke_binding(&binding, event, true);
+    int err = 0;
+    if (half == HALF_LEFT) {
+        err = behavior_keymap_binding_pressed(&binding, event);
+    } else {
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+        err = zmk_split_central_invoke_behavior(0, &binding, event, true);
+#endif
+    }
     if (err < 0) {
-        LOG_WRN("rgb_ug command %d failed (%d)", cmd, err);
+        LOG_WRN("rgb_ug command %d to half %d failed (%d)", cmd, half, err);
     }
 }
 
-static bool battery_low(void) {
-    uint8_t lowest = MIN(battery_left, battery_right);
-    return lowest <= CONFIG_ZMK_RGB_LAYERS_LOW_BATTERY_PCT;
+static bool low(uint8_t level) { return level <= CONFIG_ZMK_RGB_LAYERS_LOW_BATTERY_PCT; }
+
+static bool battery_low(void) { return low(battery_left) || low(battery_right); }
+
+static struct led_state wanted(enum half half) {
+    struct led_state st = {.on = 0, .effect = EFFECT_SOLID, .color = 0};
+
+    if (battery_low() && !low_battery_silenced) {
+        // Both halves red; only the half that needs charging pulses.
+        uint8_t level = (half == HALF_LEFT) ? battery_left : battery_right;
+        st.on = 1;
+        st.effect = low(level) ? EFFECT_BREATHE : EFFECT_SOLID;
+        st.color = RGB_COLOR_HSB_VAL(0, 100, CONFIG_ZMK_RGB_LAYERS_LOW_BATTERY_BRIGHTNESS);
+    } else if (layers_enabled && active_layer < ARRAY_SIZE(layer_colors) &&
+               layer_colors[active_layer].hue >= 0) {
+        st.on = 1;
+        st.color = RGB_COLOR_HSB_VAL(layer_colors[active_layer].hue,
+                                     layer_colors[active_layer].sat,
+                                     CONFIG_ZMK_RGB_LAYERS_BRIGHTNESS);
+    }
+    return st;
 }
 
 static void apply(struct k_work *work) {
-    bool on = false;
-    int effect = EFFECT_SOLID;
-    uint32_t color = 0;
+    for (int half = 0; half < (IS_ENABLED(CONFIG_ZMK_SPLIT) ? HALF_COUNT : 1); half++) {
+        struct led_state want = wanted(half);
+        struct led_state *was = &sent[half];
 
-    if (battery_low() && !low_battery_silenced) {
-        on = true;
-        effect = EFFECT_BREATHE;
-        color = RGB_COLOR_HSB_VAL(0, 100, CONFIG_ZMK_RGB_LAYERS_LOW_BATTERY_BRIGHTNESS);
-    } else if (layers_enabled && active_layer < ARRAY_SIZE(layer_colors) &&
-               layer_colors[active_layer].hue >= 0) {
-        on = true;
-        color = RGB_COLOR_HSB_VAL(layer_colors[active_layer].hue, layer_colors[active_layer].sat,
-                                  CONFIG_ZMK_RGB_LAYERS_BRIGHTNESS);
-    }
-
-    if (on) {
-        if (effect != sent_effect) {
-            invoke_rgb(RGB_EFS_CMD, effect);
-            sent_effect = effect;
+        if (want.on) {
+            if (want.effect != was->effect) {
+                invoke_rgb(half, RGB_EFS_CMD, want.effect);
+                was->effect = want.effect;
+            }
+            if (want.color != was->color) {
+                invoke_rgb(half, RGB_COLOR_HSB_CMD, want.color);
+                was->color = want.color;
+            }
         }
-        if ((int64_t)color != sent_color) {
-            invoke_rgb(RGB_COLOR_HSB_CMD, color);
-            sent_color = color;
+        if (want.on != was->on) {
+            invoke_rgb(half, want.on ? RGB_ON_CMD : RGB_OFF_CMD, 0);
+            was->on = want.on;
         }
-    }
-    if ((int)on != sent_on) {
-        invoke_rgb(on ? RGB_ON_CMD : RGB_OFF_CMD, 0);
-        sent_on = on;
     }
 }
 
@@ -126,10 +151,8 @@ K_WORK_DELAYABLE_DEFINE(apply_work, apply);
 
 static void schedule_apply(int delay_ms) { k_work_reschedule(&apply_work, K_MSEC(delay_ms)); }
 
-static void forget_sent_state(void) {
-    sent_on = -1;
-    sent_effect = -1;
-    sent_color = -1;
+static void forget_right_half_state(void) {
+    sent[HALF_RIGHT] = (struct led_state){-1, -1, -1};
 }
 
 static void battery_updated(void) {
@@ -168,7 +191,7 @@ static int rgb_layers_listener(const zmk_event_t *eh) {
     if (split != NULL && split->connected) {
         // The right half keeps whatever it last had; resend everything once
         // the connection is fully up.
-        forget_sent_state();
+        forget_right_half_state();
         schedule_apply(RECONNECT_DELAY_MS);
     }
 #endif
