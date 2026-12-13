@@ -1,0 +1,10 @@
+config ZMK_BAT_SPLASH
+    bool "Show a bat logo on the nice!view at startup"
+    default y
+    depends on ZMK_DISPLAY && SHIELD_NICE_VIEW
+    select LV_USE_IMAGE
+
+config ZMK_BAT_SPLASH_DURATION_MS
+    int "How long the startup logo stays on screen (ms)"
+    default 3000
+    depends on ZMK_BAT_SPLASH
