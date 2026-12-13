@@ -33,6 +33,9 @@
 #include <zmk/events/position_state_changed.h>
 #include <zmk/split/central.h>
 #endif
+#if IS_ENABLED(CONFIG_ZMK_STATUS_EXTRAS)
+#include "status_link.h"
+#endif
 
 LOG_MODULE_REGISTER(rgb_layers, CONFIG_ZMK_LOG_LEVEL);
 
@@ -125,6 +128,15 @@ static struct led_state wanted(enum half half) {
     return st;
 }
 
+#define RGB_STATUS_ENABLED_BIT (1 << 0) // same bits as RGB_STATUS_* in status_link.h
+#define RGB_STATUS_WARNING_BIT (1 << 1)
+
+/* For the right half's display: layer colors on, low-battery warning showing. */
+uint8_t rgb_layers_status(void) {
+    return (layers_enabled ? RGB_STATUS_ENABLED_BIT : 0) |
+           ((battery_low() && !low_battery_silenced) ? RGB_STATUS_WARNING_BIT : 0);
+}
+
 static void apply(struct k_work *work) {
     for (int half = 0; half < (IS_ENABLED(CONFIG_ZMK_SPLIT) ? HALF_COUNT : 1); half++) {
         struct led_state want = wanted(half);
@@ -145,6 +157,9 @@ static void apply(struct k_work *work) {
             was->on = want.on;
         }
     }
+#if IS_ENABLED(CONFIG_ZMK_STATUS_EXTRAS)
+    status_link_refresh(); // RGB key or warning may have changed
+#endif
 }
 
 K_WORK_DELAYABLE_DEFINE(apply_work, apply);

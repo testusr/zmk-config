@@ -2,7 +2,7 @@
  * Sends status from the left half to the right half's display.
  *
  * Only the left (central) half knows the Bluetooth profile, the held
- * modifiers and the active layer. Whenever one of them changes it invokes the
+ * modifiers, the active layer and whether the RGB layer colors are on. Whenever one of them changes it invokes the
  * global &status_link behavior with (field, value); ZMK runs that on both
  * halves, and the right half stores the values for src/status_extras.c.
  */
@@ -25,6 +25,7 @@
 static atomic_t bt_value = ATOMIC_INIT(-1);
 static atomic_t mods_value = ATOMIC_INIT(-1);
 static atomic_t layer_value = ATOMIC_INIT(-1);
+static atomic_t rgb_value = ATOMIC_INIT(-1);
 
 bool bt_info_get(uint8_t *profile_index, uint8_t *flags) {
     atomic_val_t v = atomic_get(&bt_value);
@@ -54,6 +55,15 @@ bool status_link_layer(uint8_t *layer) {
     return true;
 }
 
+bool status_link_rgb(uint8_t *rgb) {
+    atomic_val_t v = atomic_get(&rgb_value);
+    if (v < 0) {
+        return false;
+    }
+    *rgb = v & 0xff;
+    return true;
+}
+
 /* ---- &status_link behavior (runs on both halves) ---- */
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
@@ -70,6 +80,9 @@ static int on_status_link_pressed(struct zmk_behavior_binding *binding,
         break;
     case STATUS_LINK_LAYER:
         atomic_set(&layer_value, value & 0xff);
+        break;
+    case STATUS_LINK_RGB:
+        atomic_set(&rgb_value, value & 0xff);
         break;
     }
     return ZMK_BEHAVIOR_OPAQUE;
@@ -117,11 +130,15 @@ DT_INST_FOREACH_STATUS_OKAY(STATUS_LINK_INST)
 #include <zmk/events/position_state_changed.h>
 #endif
 
+#if IS_ENABLED(CONFIG_ZMK_RGB_LAYERS)
+uint8_t rgb_layers_status(void); // src/rgb_layers.c: RGB_STATUS_* bits
+#endif
+
 #define SEND_DEBOUNCE_MS 20
 #define RECONNECT_DELAY_MS 3000
 
 /* Last values sent, so only changes go over the air; -1 = send next time. */
-static int32_t sent[3] = {-1, -1, -1};
+static int32_t sent[4] = {-1, -1, -1, -1};
 
 static int32_t current_value(int field) {
     switch (field) {
@@ -146,6 +163,12 @@ static int32_t current_value(int field) {
         return zmk_hid_get_explicit_mods();
     case STATUS_LINK_LAYER:
         return zmk_keymap_highest_layer_active();
+    case STATUS_LINK_RGB:
+#if IS_ENABLED(CONFIG_ZMK_RGB_LAYERS)
+        return rgb_layers_status();
+#else
+        return -1;
+#endif
     }
     return -1;
 }
@@ -168,7 +191,7 @@ static void send_field(int field, int32_t value) {
 }
 
 static void send_changes(struct k_work *work) {
-    for (int field = 0; field < ARRAY_SIZE(sent); field++) {
+    for (size_t field = 0; field < ARRAY_SIZE(sent); field++) {
         int32_t value = current_value(field);
         if (value >= 0 && value != sent[field]) {
             send_field(field, value);
@@ -179,13 +202,15 @@ static void send_changes(struct k_work *work) {
 
 K_WORK_DELAYABLE_DEFINE(send_work, send_changes);
 
+void status_link_refresh(void) { k_work_reschedule(&send_work, K_MSEC(SEND_DEBOUNCE_MS)); }
+
 static int status_link_listener(const zmk_event_t *eh) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
     const struct zmk_split_peripheral_status_changed *split =
         as_zmk_split_peripheral_status_changed(eh);
     if (split != NULL) {
         if (split->connected) {
-            for (int i = 0; i < ARRAY_SIZE(sent); i++) {
+            for (size_t i = 0; i < ARRAY_SIZE(sent); i++) {
                 sent[i] = -1; // resend everything once the link is up
             }
             k_work_reschedule(&send_work, K_MSEC(RECONNECT_DELAY_MS));

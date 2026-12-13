@@ -15,8 +15,9 @@
  *       control, option (alt), shift, command
  *     - while a layer other than Base is held: its name and a cheat sheet of
  *       the right-hand keys (generated from the keymap, see layer_map.c)
- *     - "rgb" at the bottom while the underglow is on ("low batt" during
- *       the low-battery pulse)
+ *     - "rgb" at the bottom while the layer colors are switched on with the
+ *       RGB key, also on Base where the LEDs stay dark ("low batt" while the
+ *       low-battery warning shows)
  *
  * Each indicator is drawn upright on a small canvas and rotated like ZMK's own
  * nice!view widgets, so it reads correctly on the portrait-mounted display.
@@ -47,9 +48,6 @@
 #include <zmk/battery.h>
 #include <zmk/split/bluetooth/peripheral.h>
 #include "layer_map.h"
-#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
-#include <zmk/rgb_underglow.h>
-#endif
 #if defined(CONFIG_SOC_SERIES_NRF52X)
 #include <nrfx.h>
 #endif
@@ -195,21 +193,16 @@ static void output_text(char *out, size_t len) {
 }
 
 static void rgb_text(char *out, size_t len) {
+    uint8_t rgb = 0;
     out[0] = '\0';
-#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
-    bool on = false;
-    zmk_rgb_underglow_get_state(&on);
-    if (!on) {
+    if (!zmk_split_bt_peripheral_is_connected() || !status_link_rgb(&rgb)) {
         return;
     }
-    struct zmk_led_hsb color = zmk_rgb_underglow_calc_hue(0); // current color
-    int effect = zmk_rgb_underglow_calc_effect(0);            // current effect
-    if (effect == 1 && color.h == 0) {
-        snprintf(out, len, "low batt"); // breathing red: battery warning
-    } else {
+    if (rgb & RGB_STATUS_WARNING) {
+        snprintf(out, len, "low batt");
+    } else if (rgb & RGB_STATUS_ENABLED) {
         snprintf(out, len, "rgb");
     }
-#endif
 }
 
 /* Modifier slots, left to right in the usual Mac order. */
