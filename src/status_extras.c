@@ -6,12 +6,12 @@
  *     over USB, X when the computer is not connected, gear while pairing)
  *
  *   left (central) half:
- *     - the five Bluetooth profile circles are blanked out
- *     - CAPS / NUM / SCRL label inside the WPM box while a lock is on
+ *     - the five Bluetooth profile circles are blanked out; in their place a
+ *       Caps Lock symbol and "num" / "scrl" show while those locks are on
  *
  *   right (peripheral) half:
  *     - the picture is blanked out
- *     - "RGB" at the bottom while the underglow is on ("LOW BATT" during
+ *     - "rgb" at the bottom while the underglow is on ("low batt" during
  *       the low-battery pulse)
  *
  * Each indicator is drawn upright on a small canvas and rotated like ZMK's own
@@ -67,10 +67,12 @@
 #define TEXT_LEN 24
 
 enum style {
-    STYLE_PILL,        // white text centered on a black rounded box
-    STYLE_PLAIN_RIGHT, // black text, right-aligned (like the stock top row)
-    STYLE_BATTERY,     // stock battery icon with bolt; text = battery percent
+    STYLE_CENTER,  // black text, centered; a leading CAPS_MARK draws the Caps Lock symbol
+    STYLE_RIGHT,   // black text, right-aligned (like the stock top row)
+    STYLE_BATTERY, // stock battery icon with bolt; text = battery percent
 };
+
+#define CAPS_MARK '\x02' // in indicator text: draw the Caps Lock symbol here
 
 struct indicator {
     /* position and size as you look at the keyboard (68 wide, 160 tall) */
@@ -127,20 +129,9 @@ static void format_output(char *out, size_t len, uint8_t profile, uint8_t flags)
 
 static void locks_text(char *out, size_t len) {
     zmk_hid_indicators_t leds = zmk_hid_indicators_get_current_profile();
-    out[0] = '\0';
-    if (leds & LED_CAPS_LOCK) {
-        strncat(out, "CAPS\n", len - strlen(out) - 1);
-    }
-    if (leds & LED_NUM_LOCK) {
-        strncat(out, "NUM ", len - strlen(out) - 1);
-    }
-    if (leds & LED_SCROLL_LOCK) {
-        strncat(out, "SCRL", len - strlen(out) - 1);
-    }
-    size_t n = strlen(out); // trim trailing separator
-    while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == ' ')) {
-        out[--n] = '\0';
-    }
+    bool num = leds & LED_NUM_LOCK, scrl = leds & LED_SCROLL_LOCK;
+    snprintf(out, len, "%s%s%s%s", (leds & LED_CAPS_LOCK) ? "\x02" : "", num ? "num" : "",
+             (num && scrl) ? " " : "", scrl ? "scrl" : "");
 }
 
 static void output_text(char *out, size_t len) {
@@ -161,8 +152,8 @@ static void output_text(char *out, size_t len) {
 #endif
 }
 
-INDICATOR(output, 34, 0, 34, 17, STYLE_PLAIN_RIGHT, output_text);
-INDICATOR(locks, 0, 23, 68, 38, STYLE_PILL, locks_text);
+INDICATOR(output, 34, 0, 34, 17, STYLE_RIGHT, output_text);
+INDICATOR(locks, 0, 76, 68, 50, STYLE_CENTER, locks_text); // where the circles were
 static struct indicator *const indicators[] = {&output, &locks};
 
 static const struct blank blanks[] = {
@@ -206,16 +197,16 @@ static void rgb_text(char *out, size_t len) {
     struct zmk_led_hsb color = zmk_rgb_underglow_calc_hue(0); // current color
     int effect = zmk_rgb_underglow_calc_effect(0);            // current effect
     if (effect == 1 && color.h == 0) {
-        snprintf(out, len, "LOW\nBATT"); // breathing red: battery warning
+        snprintf(out, len, "low\nbatt"); // breathing red: battery warning
     } else {
-        snprintf(out, len, "RGB");
+        snprintf(out, len, "rgb");
     }
 #endif
 }
 
 INDICATOR(battery, 0, 0, 34, 17, STYLE_BATTERY, battery_text);
-INDICATOR(output, 34, 0, 34, 17, STYLE_PLAIN_RIGHT, output_text);
-INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 38, 68, 38, STYLE_PILL, rgb_text);
+INDICATOR(output, 34, 0, 34, 17, STYLE_RIGHT, output_text);
+INDICATOR(rgb, 0, DISPLAY_LONG_SIDE - 38, 68, 38, STYLE_CENTER, rgb_text);
 static struct indicator *const indicators[] = {&battery, &output, &rgb};
 
 static const struct blank blanks[] = {
@@ -251,30 +242,54 @@ static void draw_charging_battery(lv_layer_t *layer, uint8_t level) {
     lv_draw_image(layer, &img, &coords);
 }
 
+// Caps Lock symbol (an outlined-style up arrow over a bar, like the key
+// legend), 21 px wide and 24 px tall, top centered at cx. Built from
+// rectangles so it needs no extra fonts or LVGL drawing options.
+#define CAPS_SYMBOL_H 24
+static void draw_caps_symbol(lv_layer_t *layer, int cx, int top) {
+    for (int row = 0; row < 11; row++) { // arrow head, one pixel row at a time
+        fill(layer, cx - row, top + row, 2 * row + 1, 1, INK);
+    }
+    fill(layer, cx - 4, top + 11, 9, 7, INK);  // stem
+    fill(layer, cx - 6, top + 20, 13, 4, INK); // bar
+}
+
 static void draw_text(lv_layer_t *layer, const struct indicator *ind, const char *text) {
+    const lv_font_t *font = &lv_font_montserrat_16;
+    int line_h = lv_font_get_line_height(font);
+    bool caps = text[0] == CAPS_MARK;
+    if (caps) {
+        text++;
+    }
+
     lv_draw_label_dsc_t label;
     lv_draw_label_dsc_init(&label);
-    label.font = &lv_font_montserrat_16;
+    label.font = font;
+    label.color = INK;
     label.text = text;
 
-    if (ind->style == STYLE_PILL) {
-        lv_draw_rect_dsc_t box;
-        lv_draw_rect_dsc_init(&box);
-        box.bg_color = INK;
-        box.radius = 6;
-        lv_area_t box_area = {2, 1, ind->w - 3, ind->h - 2};
-        lv_draw_rect(layer, &box, &box_area);
-
-        label.color = PAPER;
-        label.align = LV_TEXT_ALIGN_CENTER;
-        int lines = strchr(text, '\n') != NULL ? 2 : 1;
-        int top = (ind->h - lines * lv_font_get_line_height(label.font)) / 2;
-        lv_area_t area = {0, top < 0 ? 0 : top, ind->w - 1, ind->h - 1};
-        lv_draw_label(layer, &label, &area);
-    } else {
-        label.color = INK;
+    if (ind->style == STYLE_RIGHT) {
         label.align = LV_TEXT_ALIGN_RIGHT;
         lv_area_t area = {0, 0, ind->w - 1, ind->h - 1};
+        lv_draw_label(layer, &label, &area);
+        return;
+    }
+
+    // STYLE_CENTER: optional caps symbol, then the text, centered as a block
+    int lines = text[0] == '\0' ? 0 : (strchr(text, '\n') != NULL ? 2 : 1);
+    int gap = (caps && lines) ? 4 : 0;
+    int block_h = (caps ? CAPS_SYMBOL_H : 0) + gap + lines * line_h;
+    int y = (ind->h - block_h) / 2;
+    if (y < 0) {
+        y = 0;
+    }
+    if (caps) {
+        draw_caps_symbol(layer, ind->w / 2, y);
+        y += CAPS_SYMBOL_H + gap;
+    }
+    if (lines) {
+        label.align = LV_TEXT_ALIGN_CENTER;
+        lv_area_t area = {0, y, ind->w - 1, ind->h - 1};
         lv_draw_label(layer, &label, &area);
     }
 }
