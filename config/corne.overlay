@@ -18,7 +18,8 @@
 // halves have it.
 / {
     behaviors {
-        status_link: status_link {
+        // ZMK sends at most 8 characters of this name to the right half
+        statlink: statlink {
             compatible = "zmk,behavior-status-link";
             #binding-cells = <2>;
         };

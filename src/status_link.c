@@ -3,7 +3,7 @@
  *
  * Only the left (central) half knows the Bluetooth profile, the held
  * modifiers, the active layer and whether the RGB layer colors are on. Whenever one of them changes it invokes the
- * global &status_link behavior with (field, value); ZMK runs that on both
+ * global &statlink behavior with (field, value); ZMK runs that on both
  * halves, and the right half stores the values for src/status_extras.c.
  */
 
@@ -64,7 +64,14 @@ bool status_link_rgb(uint8_t *rgb) {
     return true;
 }
 
-/* ---- &status_link behavior (runs on both halves) ---- */
+/* Node name in config/corne.overlay. ZMK cuts longer names off when sending them
+ * to the right half, which then finds no such behavior and ignores the message. */
+#define STATUS_LINK_DEV "statlink"
+#define SPLIT_NAME_MAX 8 // ZMK_SPLIT_RUN_BEHAVIOR_DEV_LEN - 1
+BUILD_ASSERT(sizeof(STATUS_LINK_DEV) - 1 <= SPLIT_NAME_MAX, "name too long for the split link");
+BUILD_ASSERT(DT_NODE_EXISTS(DT_PATH(behaviors, statlink)), "statlink missing in corne.overlay");
+
+/* ---- &statlink behavior (runs on both halves) ---- */
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
@@ -175,7 +182,7 @@ static int32_t current_value(int field) {
 
 static void send_field(int field, int32_t value) {
     struct zmk_behavior_binding binding = {
-        .behavior_dev = "status_link",
+        .behavior_dev = STATUS_LINK_DEV,
         .param1 = field,
         .param2 = value,
     };
