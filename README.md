@@ -147,6 +147,11 @@ the cable, ✕ when no computer is connected, gear while pairing).
 
 **At power-on** both screens show a bat logo for 3 seconds.
 
+**Wiring:** on each half, the nice!view's fifth pin (CS) needs a wire to **D0**,
+the second pin from the USB end on the D1/D0 side. Do not use D1, the usual
+choice in ZMK's guide: the Corne's LEDs use it too, and the screen then shows
+light bars whenever the LEDs are on. The pin is set in `config/corne.overlay`.
+
 ## Underglow
 
 The **RGB** key (F-keys layer, bottom right) switches the per-layer colors on
@@ -177,7 +182,7 @@ charged above 5%.
   cable or a two-port charger charges both at once.
 - **Do not connect the TRRS cable** between the halves: this build does not use
   it, and plugging it in while the batteries are attached can short the
-  controllers.
+  controllers. Its data line (D0) also drives the screens here.
 
 ## Building and flashing
 

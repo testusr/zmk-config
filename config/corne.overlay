@@ -13,6 +13,13 @@
     chain-length = <27>;
 };
 
+// nice!view chip select (CS) wire: pin D0. The adapter's default, D1, is also
+// the Corne's LED data pin, and LED updates then garble the screen. D0 is the
+// TRRS data line, which this wireless build does not use.
+&nice_view_spi {
+    cs-gpios = <&pro_micro 0 GPIO_ACTIVE_HIGH>;
+};
+
 // Carries status (Bluetooth profile, held modifiers, layer) from the left half
 // to the right half's display (see src/status_link.c). Defined here so both
 // halves have it.
