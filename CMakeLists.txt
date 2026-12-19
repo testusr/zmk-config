@@ -11,4 +11,9 @@ if(CONFIG_ZMK_BAT_SPLASH OR CONFIG_ZMK_RGB_LAYERS OR CONFIG_ZMK_STATUS_EXTRAS)
   if(CONFIG_ZMK_RGB_LAYERS AND ((NOT CONFIG_ZMK_SPLIT) OR CONFIG_ZMK_SPLIT_ROLE_CENTRAL))
     zephyr_library_sources(src/rgb_layers.c)
   endif()
+
+  # Left half only: notices when the right half connects, so both can resync.
+  if(CONFIG_ZMK_SPLIT_BLE AND CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    zephyr_library_sources(src/split_link.c)
+  endif()
 endif()

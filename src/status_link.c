@@ -211,16 +211,25 @@ static K_WORK_DELAYABLE_DEFINE(send_work, send_changes);
 
 void status_link_refresh(void) { k_work_reschedule(&send_work, K_MSEC(SEND_DEBOUNCE_MS)); }
 
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+// The right half has just connected and knows nothing yet: send everything.
+static void resend_all(struct k_work *work) {
+    for (size_t i = 0; i < ARRAY_SIZE(sent); i++) {
+        sent[i] = -1;
+    }
+    send_changes(work);
+}
+
+static K_WORK_DELAYABLE_DEFINE(resend_work, resend_all);
+#endif
+
 static int status_link_listener(const zmk_event_t *eh) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
     const struct zmk_split_peripheral_status_changed *split =
         as_zmk_split_peripheral_status_changed(eh);
     if (split != NULL) {
         if (split->connected) {
-            for (size_t i = 0; i < ARRAY_SIZE(sent); i++) {
-                sent[i] = -1; // resend everything once the link is up
-            }
-            k_work_reschedule(&send_work, K_MSEC(RECONNECT_DELAY_MS));
+            k_work_reschedule(&resend_work, K_MSEC(RECONNECT_DELAY_MS));
         }
         return ZMK_EV_EVENT_BUBBLE;
     }

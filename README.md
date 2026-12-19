@@ -212,6 +212,7 @@ your computer.
 |------|---------|
 | `src/bat_splash.c`, `src/bat_splash_img.c` | Bat logo at startup |
 | `src/status_extras.c` | Extra indicators on both screens |
+| `src/split_link.c` | Tells the left half when the right half connects, so it resends screen and LED state |
 | `src/status_link.c` | Sends Bluetooth profile, modifiers, layer and RGB state from the left half to the right half's screen |
 | `src/layer_map.c` | Cheat-sheet labels (generated from the keymap) |
 | `src/rgb_layers.c` | Per-layer colors, low-battery pulse, RGB key |

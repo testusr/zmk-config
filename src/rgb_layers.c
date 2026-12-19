@@ -187,9 +187,16 @@ static K_WORK_DELAYABLE_DEFINE(apply_work, apply);
 
 static void schedule_apply(int delay_ms) { k_work_reschedule(&apply_work, K_MSEC(delay_ms)); }
 
-static void forget_right_half_state(void) {
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+// The right half has just connected and keeps whatever it last had (even from
+// before a restart): tell it everything again.
+static void resend_right(struct k_work *work) {
     sent[HALF_RIGHT] = (struct led_state){-1, -1, -1};
+    apply(work);
 }
+
+static K_WORK_DELAYABLE_DEFINE(resend_right_work, resend_right);
+#endif
 
 static void battery_updated(void) {
     uint8_t lowest = MIN(battery_left, battery_right);
@@ -224,6 +231,9 @@ static int rgb_layers_listener(const zmk_event_t *eh) {
     const struct zmk_peripheral_battery_state_changed *pbat =
         as_zmk_peripheral_battery_state_changed(eh);
     if (pbat != NULL) {
+        if (pbat->state_of_charge == 0) {
+            return ZMK_EV_EVENT_BUBBLE; // ZMK reports 0 when the right half disconnects
+        }
         battery_right = pbat->state_of_charge;
         battery_updated();
         return ZMK_EV_EVENT_BUBBLE;
@@ -232,10 +242,8 @@ static int rgb_layers_listener(const zmk_event_t *eh) {
     const struct zmk_split_peripheral_status_changed *split =
         as_zmk_split_peripheral_status_changed(eh);
     if (split != NULL && split->connected) {
-        // The right half keeps whatever it last had; resend everything once
-        // the connection is fully up.
-        forget_right_half_state();
-        schedule_apply(RECONNECT_DELAY_MS);
+        // Wait until the connection is fully up.
+        k_work_reschedule(&resend_right_work, K_MSEC(RECONNECT_DELAY_MS));
     }
 #endif
 
